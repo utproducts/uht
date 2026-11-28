@@ -3039,19 +3039,20 @@ eventRoutes.get('/:eventId/schedule', async (c) => {
   `;
   const bindings: any[] = [eventId];
 
-  if (teamId) {
-    query += ` AND (g.home_team_id = ? OR g.away_team_id = ?)`;
-    bindings.push(teamId, teamId);
-  }
-
   query += ` ORDER BY g.start_time ASC, g.game_number ASC`;
 
   const result = await db.prepare(query).bind(...bindings).all();
   const rows = (result.results || []) as any[];
   // Live announcer line for in-progress games (what the PA is reading)
   const { attachAnnouncements, applyDelayCascade } = await import('./scoring');
-  // A delayed game pushes back every later game on its rink (cascaded_delay_minutes)
-  const enriched = applyDelayCascade(rows);
+  // Cascade over the FULL schedule, then filter to the team. A delay on
+  // another team's earlier game on the same rink must still push this team's
+  // game back - filtering in SQL hid those games from the cascade, so
+  // team-filtered schedules showed delayed rinks as on time (Gobbler 11/28).
+  let enriched = applyDelayCascade(rows);
+  if (teamId) {
+    enriched = enriched.filter((g: any) => g.home_team_id === teamId || g.away_team_id === teamId);
+  }
   await attachAnnouncements(db, enriched);
   return c.json({ success: true, data: enriched });
 });

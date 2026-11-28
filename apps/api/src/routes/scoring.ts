@@ -1132,7 +1132,7 @@ scoringRoutes.get('/events/:eventId/director-games', authMiddleware, requireRole
 
   const games = await db.prepare(`
     SELECT g.id, g.game_number, g.start_time, g.status, g.home_score, g.away_score,
-      g.period, g.game_type, g.home_team_id, g.away_team_id,
+      g.period, g.game_type, g.home_team_id, g.away_team_id, g.rink_id,
       g.delay_status, g.delay_minutes, g.delay_reason,
       EXISTS(SELECT 1 FROM game_checkins gch WHERE gch.game_id = g.id AND gch.team_id = g.home_team_id) as home_checked_in,
       EXISTS(SELECT 1 FROM game_checkins gca WHERE gca.game_id = g.id AND gca.team_id = g.away_team_id) as away_checked_in,
@@ -1149,7 +1149,9 @@ scoringRoutes.get('/events/:eventId/director-games', authMiddleware, requireRole
     ORDER BY g.start_time ASC, g.game_number ASC
   `).bind(eventId).all();
 
-  return c.json({ success: true, data: games.results });
+  // Directors need to see the trickle-down too: a delay on one game pushes
+  // back every later game on that rink (cascaded_delay_minutes)
+  return c.json({ success: true, data: applyDelayCascade((games.results || []) as any[]) });
 });
 
 // ==========================================
