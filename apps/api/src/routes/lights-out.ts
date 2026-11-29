@@ -37,7 +37,7 @@ function emailShell(inner: string): string {
     <div style="background:#0a1228;border:1px solid rgba(0,204,255,.35);border-radius:16px;padding:28px 24px;color:#dbe8f5;font-size:14px;line-height:1.65;">
       ${inner}
     </div>
-    <p style="text-align:center;color:#55637a;font-size:11px;margin-top:22px;">Ultimate Hockey Tournaments · Lights Out Invitational · St. Louis, MO<br>
+    <p style="text-align:center;color:#55637a;font-size:11px;margin-top:22px;">Ultimate Hockey Tournaments · Lights Out Invitational<br>
       <a href="https://ultimatetournaments.com/unsubscribe" style="color:#55637a;text-decoration:underline;">Unsubscribe</a></p>
   </div></body></html>`;
 }
@@ -85,7 +85,35 @@ lightsOutRoutes.get('/events', async (c) => {
 // start a checkout. Balance payments for existing deposits still work
 // (GET /balance/:id is untouched). Flip to false to reopen checkout - e.g.
 // when the second location is announced.
-const SOLD_OUT = true;
+const SOLD_OUT = true; // St. Louis only - Madison is open (see LOCATIONS)
+
+// TWO LOCATIONS (Nov 2026): St. Louis sold out in 7 days; Madison is the
+// second location. One table holds both - rows carry location ('stl' or
+// 'madison', old rows default to stl). Each location has its own landing
+// page, sold-out flag, and goalie caps; prices and rules are identical.
+type LocKey = 'stl' | 'madison';
+const LOCATIONS: Record<LocKey, {
+  key: LocKey; label: string; page: string; soldOut: boolean;
+  whenWhere: string;      // email phrase: "June 11-13, 2027 in St. Louis"
+  stripeCity: string;     // Stripe line-item description city
+  productSuffix: string;  // Stripe product name suffix
+}> = {
+  stl: {
+    key: 'stl', label: 'St. Louis', soldOut: SOLD_OUT,
+    page: 'https://ultimatetournaments.com/lights-out/st-louis/',
+    whenWhere: 'June 11-13, 2027 in St. Louis',
+    stripeCity: 'St. Louis, MO',
+    productSuffix: '',
+  },
+  madison: {
+    key: 'madison', label: 'Madison', soldOut: false,
+    page: 'https://ultimatetournaments.com/lights-out/madison/',
+    whenWhere: 'at Legacy20 in DeForest (Madison), WI - dates announced soon',
+    stripeCity: 'Madison, WI',
+    productSuffix: ' - Madison',
+  },
+};
+const locOf = (v?: string | null): typeof LOCATIONS[LocKey] => (v === 'madison' ? LOCATIONS.madison : LOCATIONS.stl);
 
 const GOALIE_CAPS: { div: string; min: number; max: number; cap: number }[] = [
   { div: 'Mite', min: 2018, max: 2023, cap: 6 },
@@ -116,6 +144,7 @@ const registerSchema = z.object({
   email: z.string().email(),
   phone: z.string().max(30).optional(),
   payType: z.enum(['full', 'deposit']).default('full'),
+  location: z.enum(['stl', 'madison']).optional(),
 }).refine(b => b.starEventId || b.inviteCode, { message: 'Pick the event where the star was earned, or enter your invite code.' });
 
 // Invite requests from players WITHOUT a Three Stars selection — stored for
@@ -129,29 +158,31 @@ const inviteRequestSchema = z.object({
   email: z.string().email(),
   phone: z.string().max(30).optional(),
   reason: z.string().max(2500).optional(),
+  location: z.enum(['stl', 'madison']).optional(),
 });
 
 lightsOutRoutes.post('/request-invite', zValidator('json', inviteRequestSchema), async (c) => {
   const b = c.req.valid('json');
   const db = c.env.DB;
+  const loc = locOf(b.location);
   const id = crypto.randomUUID().replace(/-/g, '');
   await db.prepare(`
-    INSERT INTO lights_out_registrations (id, player_name, team_name, star_event_id, birth_year, position, parent_name, email, phone, status, star_verified, notes)
-    VALUES (?, ?, ?, 'invite-request', ?, ?, ?, ?, ?, 'invite_requested', 0, ?)
+    INSERT INTO lights_out_registrations (id, player_name, team_name, star_event_id, birth_year, position, parent_name, email, phone, status, star_verified, notes, location)
+    VALUES (?, ?, ?, 'invite-request', ?, ?, ?, ?, ?, 'invite_requested', 0, ?, ?)
   `).bind(id, b.playerName.trim(), b.teamName.trim(), b.birthYear || null, b.position || null,
     b.parentName.trim(), b.email.trim().toLowerCase(), b.phone || null,
-    b.reason ? `Invite request: ${b.reason.trim()}` : 'Invite request (no star)').run();
+    b.reason ? `Invite request: ${b.reason.trim()}` : 'Invite request (no star)', loc.key).run();
 
   await sendEmail(c.env, b.email.trim(), 'We got your Lights Out invite request',
     emailShell(`
       <h2 style="margin:0 0 14px;color:#39ff14;font-size:19px;">Request received</h2>
       <p style="margin:0 0 14px;">Hi ${b.parentName.trim()},</p>
-      <p style="margin:0 0 14px;">We have your invite request for <b style="color:#7fd8ff;">${b.playerName.trim()}</b> for the Lights Out Invitational, June 11-13, 2027 in St. Louis - thank you for putting their name in.</p>
+      <p style="margin:0 0 14px;">We have your invite request for <b style="color:#7fd8ff;">${b.playerName.trim()}</b> for the Lights Out Invitational, ${locOf(b.location).whenWhere} - thank you for putting their name in.</p>
       <p style="margin:0 0 14px;">We read every single request. Some of the best players on the ice never show up on a scoresheet - shutdown defensemen, grinders, goalies who steal games - and that is exactly why the request list exists.</p>
       <p style="margin:0 0 14px;">Here is how it works: Three Stars winners get the first spots, and as the roster comes together we go straight to the request list to fill it out. We will email you either way, so you will never be left guessing.</p>
       <p style="margin:0 0 0;">And of course, a Three Stars selection at any UHT event this season is an automatic invite - so keep ${b.playerName.trim().split(' ')[0]} skating.</p>
     `));
-  await sendEmail(c.env, 'johnny@ultimatetournaments.com', `Lights Out INVITE REQUEST: ${b.playerName.trim()} (${b.teamName.trim()})`,
+  await sendEmail(c.env, 'johnny@ultimatetournaments.com', `Lights Out ${loc.key === 'madison' ? 'MADISON ' : ''}INVITE REQUEST: ${b.playerName.trim()} (${b.teamName.trim()})`,
     emailShell(`
       <p style="margin:0 0 6px;">Player: <b>${b.playerName.trim()}</b> (${b.birthYear || 'birth year n/a'}, ${b.position || 'position n/a'})</p>
       <p style="margin:0 0 6px;">Team: ${b.teamName.trim()}</p>
@@ -169,29 +200,30 @@ lightsOutRoutes.post('/request-invite', zValidator('json', inviteRequestSchema),
 lightsOutRoutes.post('/goalie-waitlist', zValidator('json', inviteRequestSchema), async (c) => {
   const b = c.req.valid('json');
   const db = c.env.DB;
-  // One waitlist entry per player + email, quietly idempotent
+  const loc = locOf(b.location);
+  // One waitlist entry per player + email per location, quietly idempotent
   const dup = await db.prepare(
-    `SELECT id FROM lights_out_registrations WHERE status = 'goalie_waitlist' AND LOWER(player_name) = LOWER(?) AND LOWER(email) = LOWER(?)`
-  ).bind(b.playerName.trim(), b.email.trim()).first<any>();
+    `SELECT id FROM lights_out_registrations WHERE status = 'goalie_waitlist' AND COALESCE(location,'stl') = ? AND LOWER(player_name) = LOWER(?) AND LOWER(email) = LOWER(?)`
+  ).bind(loc.key, b.playerName.trim(), b.email.trim()).first<any>();
   if (dup) return c.json({ success: true, data: { id: dup.id, already: true } });
 
   const id = crypto.randomUUID().replace(/-/g, '');
   await db.prepare(`
-    INSERT INTO lights_out_registrations (id, player_name, team_name, star_event_id, birth_year, position, parent_name, email, phone, status, star_verified, notes)
-    VALUES (?, ?, ?, 'goalie-waitlist', ?, 'Goalie', ?, ?, ?, 'goalie_waitlist', 0, 'Goalie waitlist - division goalie spots at cap')
+    INSERT INTO lights_out_registrations (id, player_name, team_name, star_event_id, birth_year, position, parent_name, email, phone, status, star_verified, notes, location)
+    VALUES (?, ?, ?, 'goalie-waitlist', ?, 'Goalie', ?, ?, ?, 'goalie_waitlist', 0, 'Goalie waitlist - division goalie spots at cap', ?)
   `).bind(id, b.playerName.trim(), b.teamName.trim(), b.birthYear || null,
-    b.parentName.trim(), b.email.trim().toLowerCase(), b.phone || null).run();
+    b.parentName.trim(), b.email.trim().toLowerCase(), b.phone || null, loc.key).run();
 
   const first = b.playerName.trim().split(' ')[0];
   await sendEmail(c.env, b.email.trim(), `${b.playerName.trim()} is on the Lights Out goalie waitlist`,
     emailShell(`
       <h2 style="margin:0 0 14px;color:#39ff14;font-size:19px;">You are on the goalie waitlist</h2>
       <p style="margin:0 0 14px;">Hi ${b.parentName.trim()},</p>
-      <p style="margin:0 0 14px;">Goalie spots for ${first}'s age group are completely full - that is how fast this event is moving. <b style="color:#7fd8ff;">${b.playerName.trim()}</b> is officially on the goalie waitlist for the Lights Out Invitational, June 11-13, 2027 in St. Louis.</p>
+      <p style="margin:0 0 14px;">Goalie spots for ${first}'s age group are completely full - that is how fast this event is moving. <b style="color:#7fd8ff;">${b.playerName.trim()}</b> is officially on the goalie waitlist for the Lights Out Invitational, ${loc.whenWhere}.</p>
       <p style="margin:0 0 14px;">No payment was taken and there is nothing else you need to do. The moment a goalie spot opens, we email you a single-use invite code - codes go out in waitlist order, and the spot is claimed when payment is made.</p>
       <p style="margin:0;">Keep ${first} in the crease. We hope to see those pads under the glow.</p>
     `));
-  await sendEmail(c.env, 'johnny@ultimatetournaments.com', `Lights Out GOALIE WAITLIST: ${b.playerName.trim()} (${b.teamName.trim()})`,
+  await sendEmail(c.env, 'johnny@ultimatetournaments.com', `Lights Out ${loc.key === 'madison' ? 'MADISON ' : ''}GOALIE WAITLIST: ${b.playerName.trim()} (${b.teamName.trim()})`,
     emailShell(`
       <p style="margin:0 0 6px;">Player: <b>${b.playerName.trim()}</b> (${b.birthYear || 'birth year n/a'}, Goalie)</p>
       <p style="margin:0 0 6px;">Team: ${b.teamName.trim()}</p>
@@ -252,13 +284,14 @@ lightsOutRoutes.post('/waitlist', zValidator('json', waitlistSchema), async (c) 
 });
 
 lightsOutRoutes.post('/register', zValidator('json', registerSchema), async (c) => {
-  if (SOLD_OUT) {
+  const b = c.req.valid('json');
+  const loc = locOf(b.location);
+  if (loc.soldOut) {
     return c.json({
       success: false, soldOut: true,
       error: 'The Lights Out Invitational is completely SOLD OUT - every spot was claimed in 7 days. Join the waitlist: if a spot opens or our second location is announced, the waitlist gets the first opportunity to register.',
     }, 409);
   }
-  const b = c.req.valid('json');
   const db = c.env.DB;
 
   let id: string;
@@ -278,10 +311,14 @@ lightsOutRoutes.post('/register', zValidator('json', registerSchema), async (c) 
     await db.prepare(`
       UPDATE lights_out_registrations
       SET player_name = ?, jersey_number = ?, team_name = ?, birth_year = ?, position = ?,
-          parent_name = ?, email = ?, phone = ?, status = 'pending_payment', payment_plan = ?
+          parent_name = ?, email = ?, phone = ?, status = 'pending_payment', payment_plan = ?,
+          location = ?
       WHERE id = ?
     `).bind(b.playerName.trim(), b.jerseyNumber || null, b.teamName.trim(), b.birthYear || null,
-      b.position || null, b.parentName.trim(), b.email.trim().toLowerCase(), b.phone || null, b.payType, id).run();
+      b.position || null, b.parentName.trim(), b.email.trim().toLowerCase(), b.phone || null, b.payType,
+      // The page the code is redeemed on decides the event: a code issued for
+      // St. Louis that staff later points at Madison just works there
+      loc.key, id).run();
   } else {
     // Goalie cap: paid goalies hold the spots. A full division never
     // reaches Stripe - the frontend flips into waitlist mode instead.
@@ -290,8 +327,9 @@ lightsOutRoutes.post('/register', zValidator('json', registerSchema), async (c) 
       const held = await db.prepare(`
         SELECT COUNT(*) as n FROM lights_out_registrations
         WHERE position = 'Goalie' AND status IN ('pending', 'approved')
+          AND COALESCE(location,'stl') = ?
           AND CAST(birth_year AS INTEGER) BETWEEN ? AND ?
-      `).bind(gcap.min, gcap.max).first<any>();
+      `).bind(loc.key, gcap.min, gcap.max).first<any>();
       if ((held?.n || 0) >= gcap.cap) {
         return c.json({
           success: false,
@@ -304,8 +342,8 @@ lightsOutRoutes.post('/register', zValidator('json', registerSchema), async (c) 
     if (!ev) return c.json({ success: false, error: 'Unknown event' }, 400);
 
     const dup = await db.prepare(
-      `SELECT id, status FROM lights_out_registrations WHERE LOWER(player_name) = LOWER(?) AND star_event_id = ? AND status != 'denied'`
-    ).bind(b.playerName.trim(), b.starEventId).first<any>();
+      `SELECT id, status FROM lights_out_registrations WHERE LOWER(player_name) = LOWER(?) AND star_event_id = ? AND COALESCE(location,'stl') = ? AND status != 'denied'`
+    ).bind(b.playerName.trim(), b.starEventId, loc.key).first<any>();
     if (dup && dup.status !== 'pending_payment') {
       return c.json({ success: false, error: 'This player is already registered. Check your email, or reach out and we will help.' }, 409);
     }
@@ -324,10 +362,10 @@ lightsOutRoutes.post('/register', zValidator('json', registerSchema), async (c) 
 
     id = crypto.randomUUID().replace(/-/g, '');
     await db.prepare(`
-      INSERT INTO lights_out_registrations (id, player_name, jersey_number, team_name, star_event_id, birth_year, position, jersey_size, tee_size, parent_name, email, phone, status, star_verified, payment_plan)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_payment', ?, ?)
+      INSERT INTO lights_out_registrations (id, player_name, jersey_number, team_name, star_event_id, birth_year, position, jersey_size, tee_size, parent_name, email, phone, status, star_verified, payment_plan, location)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_payment', ?, ?, ?)
     `).bind(id, b.playerName.trim(), (b.jerseyNumber || '').replace(/[^0-9]/g, '').slice(0, 2) || null, b.teamName.trim(), b.starEventId, b.birthYear || null,
-      b.position || null, b.jerseySize || null, b.teeSize || null, b.parentName.trim(), b.email.trim().toLowerCase(), b.phone || null, starHit ? 1 : 0, b.payType).run();
+      b.position || null, b.jerseySize || null, b.teeSize || null, b.parentName.trim(), b.email.trim().toLowerCase(), b.phone || null, starHit ? 1 : 0, b.payType, loc.key).run();
   }
 
   // $550 in full or a $200 non-refundable deposit, through Stripe Checkout
@@ -339,13 +377,13 @@ lightsOutRoutes.post('/register', zValidator('json', registerSchema), async (c) 
     },
     body: new URLSearchParams({
       'mode': 'payment',
-      'success_url': `https://ultimatetournaments.com/lights-out/?reg=${id}&session_id={CHECKOUT_SESSION_ID}`,
-      'cancel_url': 'https://ultimatetournaments.com/lights-out/?cancelled=1',
+      'success_url': `${loc.page}?reg=${id}&session_id={CHECKOUT_SESSION_ID}`,
+      'cancel_url': `${loc.page}?cancelled=1`,
       'customer_email': b.email.trim().toLowerCase(),
       'line_items[0][price_data][currency]': 'usd',
       'line_items[0][price_data][unit_amount]': String(chargeCents),
-      'line_items[0][price_data][product_data][name]': isDeposit ? 'Lights Out Invitational - $200 Non-Refundable Deposit' : 'Lights Out Invitational - Player Registration (Paid in Full)',
-      'line_items[0][price_data][product_data][description]': `${b.playerName.trim()} · St. Louis, MO · jerseys, stick, puck, tee and duffle included${isDeposit ? ' · $350 balance due before the event' : ''}`,
+      'line_items[0][price_data][product_data][name]': isDeposit ? `Lights Out Invitational${loc.productSuffix} - $200 Non-Refundable Deposit` : `Lights Out Invitational${loc.productSuffix} - Player Registration (Paid in Full)`,
+      'line_items[0][price_data][product_data][description]': `${b.playerName.trim()} · ${loc.stripeCity} · jerseys, stick, puck, tee and duffle included${isDeposit ? ' · $350 balance due before the event' : ''}`,
       'line_items[0][quantity]': '1',
       'metadata[lights_out_reg_id]': id,
       'metadata[player_name]': b.playerName.trim(),
@@ -353,7 +391,7 @@ lightsOutRoutes.post('/register', zValidator('json', registerSchema), async (c) 
       'payment_intent_data[metadata][player_name]': b.playerName.trim(),
       // Shows as the payment description in the Stripe dashboard list, so
       // staff can match a charge to a player at a glance
-      'payment_intent_data[description]': `Lights Out - ${b.playerName.trim()} (${isDeposit ? 'deposit' : 'full'})`,
+      'payment_intent_data[description]': `Lights Out${loc.productSuffix} - ${b.playerName.trim()} (${isDeposit ? 'deposit' : 'full'})`,
     }).toString(),
   });
   const session = await stripeResponse.json() as any;
@@ -413,7 +451,7 @@ lightsOutRoutes.get('/register/:id/verify', async (c) => {
       <p style="margin:0;color:#7fd8ff;">The lights go out soon.</p>
     `));
 
-  await sendEmail(c.env, 'johnny@ultimatetournaments.com', `Lights Out PAID registration: ${row.player_name} ($${(paidCents / 100).toFixed(0)}${isDeposit ? ' deposit' : ' full'})`,
+  await sendEmail(c.env, 'johnny@ultimatetournaments.com', `Lights Out ${locOf(row.location).key === 'madison' ? 'MADISON ' : ''}PAID registration: ${row.player_name} ($${(paidCents / 100).toFixed(0)}${isDeposit ? ' deposit' : ' full'})`,
     emailShell(`
       <p style="margin:0 0 12px;font-weight:bold;color:#fff;">New PAID Lights Out registration</p>
       <p style="margin:0 0 4px;">Player: <b>${row.player_name}</b> ${row.jersey_number ? `#${row.jersey_number}` : ''}</p>
@@ -635,14 +673,15 @@ lightsOutRoutes.patch('/admin/requests/:id', authMiddleware, requireRole('admin'
         }
         await db.prepare('UPDATE lights_out_registrations SET invite_code = ? WHERE id = ?').bind(code, id).run();
       }
+      const iloc = locOf(row.location);
       await sendEmail(c.env, row.email, offWaitlist ? `A goalie spot opened - ${row.player_name} is invited` : `${row.player_name} is invited - Lights Out Invitational`,
         emailShell(`
           <p style="margin:0 0 14px;font-size:19px;font-weight:bold;color:#39ff14;">${offWaitlist ? 'A GOALIE SPOT OPENED.' : 'CONGRATULATIONS.'} ${String(row.player_name).toUpperCase()} IS INVITED.</p>
-          <p style="margin:0 0 14px;">${offWaitlist ? `A goalie spot just opened up, and it goes straight to the waitlist - that means ${row.player_name}.` : 'Your invite request made the cut.'} ${row.player_name} is officially invited to the <b style="color:#7fd8ff;">Lights Out Invitational</b> - June 11-13, 2027 in St. Louis. Dark arena, glowing ice, and every player keeps the custom glow jerseys, collector stick, and glow puck.</p>
+          <p style="margin:0 0 14px;">${offWaitlist ? `A goalie spot just opened up, and it goes straight to the waitlist - that means ${row.player_name}.` : 'Your invite request made the cut.'} ${row.player_name} is officially invited to the <b style="color:#7fd8ff;">Lights Out Invitational</b> - ${iloc.whenWhere}. Dark arena, glowing ice, and every player keeps the custom glow jerseys, collector stick, and glow puck.</p>
           <p style="margin:0 0 10px;">Your single-use invite code:</p>
           <p style="margin:0 0 14px;text-align:center;"><span style="display:inline-block;background:#04091a;border:1px solid rgba(57,255,20,.5);border-radius:10px;padding:12px 26px;font-size:22px;font-weight:bold;letter-spacing:4px;color:#39ff14;">${code}</span></p>
           <p style="margin:0 0 16px;text-align:center;">
-            <a href="https://ultimatetournaments.com/lights-out?invite=${encodeURIComponent(code)}" style="display:inline-block;background:#39ff14;color:#04091a;text-decoration:none;font-weight:bold;padding:14px 36px;border-radius:10px;font-size:15px;">REGISTER WITH THIS CODE</a>
+            <a href="${iloc.page}?invite=${encodeURIComponent(code)}" style="display:inline-block;background:#39ff14;color:#04091a;text-decoration:none;font-weight:bold;padding:14px 36px;border-radius:10px;font-size:15px;">REGISTER WITH THIS CODE</a>
           </p>
           <p style="margin:0 0 14px;">That button opens the registration form with your code already entered - just add ${row.player_name}'s details and pay. $550 per player, or a $200 non-refundable deposit holds the spot. (Entering it by hand? Tap Register Now on the Lights Out page and choose "I have an invite code.")</p>
           <p style="margin:0;color:#ffb84d;font-size:13px;font-weight:bold;">This is an extremely limited event - the code does not hold a spot until payment is made.</p>
@@ -661,12 +700,15 @@ lightsOutRoutes.patch('/admin/requests/:id', authMiddleware, requireRole('admin'
 // The acceptance email a family gets when staff clicks Approve - shared by
 // the real approval and the admin test-send below.
 function approvedEmail(row: any, id: string): { subject: string; html: string } {
+  const isMadison = locOf(row.location).key === 'madison';
   return {
     subject: `${row.player_name} is IN - Lights Out Invitational`,
     html: emailShell(`
       <p style="margin:0 0 14px;font-size:19px;font-weight:bold;color:#39ff14;">CONFIRMED. ${String(row.player_name).toUpperCase()} IS IN.</p>
-      <p style="margin:0 0 14px;">The star checks out. ${row.player_name} earned a Three Stars selection at ${row.star_event_name || 'a UHT event'}, and that means one thing: an official invite to the first-ever <b style="color:#7fd8ff;">glow-in-the-dark hockey tournament</b> in St. Louis.</p>
-      <p style="margin:0 0 14px;">Mark the calendar: <b style="color:#39ff14;">June 11-13, 2027</b> in St. Louis. We will send rink details and ${row.player_name}'s team placement (built by age and position) as the event gets closer. The custom glow jerseys, glow puck, glow tape, glow tee, and UHT hockey bag are all included - ${row.player_name} will pick it all up at check-in, right before our opening ceremonies on June 11th.</p>
+      <p style="margin:0 0 14px;">The star checks out. ${row.player_name} earned a Three Stars selection at ${row.star_event_name || 'a UHT event'}, and that means one thing: an official invite to the <b style="color:#7fd8ff;">glow-in-the-dark hockey tournament</b> in ${isMadison ? 'Madison' : 'St. Louis'}.</p>
+      ${isMadison
+        ? `<p style="margin:0 0 14px;">Home ice: <b style="color:#39ff14;">Legacy20 in DeForest (Madison), WI</b>. The dates are being finalized right now - we will email the exact weekend the moment it locks, along with rink details and ${row.player_name}'s team placement (built by age and position). The custom glow jerseys, glow puck, glow tee, and UHT hockey bag are all included - ${row.player_name} will pick it all up at check-in.</p>`
+        : `<p style="margin:0 0 14px;">Mark the calendar: <b style="color:#39ff14;">June 11-13, 2027</b> in St. Louis. We will send rink details and ${row.player_name}'s team placement (built by age and position) as the event gets closer. The custom glow jerseys, glow puck, glow tape, glow tee, and UHT hockey bag are all included - ${row.player_name} will pick it all up at check-in, right before our opening ceremonies on June 11th.</p>`}
       <div style="text-align:center;margin:0 0 16px;">
         <a href="https://ultimatetournaments.com/lights-out/size?id=${id}" style="display:inline-block;background:linear-gradient(90deg,#39ff14,#00ccff);color:#04091a;text-decoration:none;font-weight:bold;padding:12px 30px;border-radius:999px;font-size:14px;">PICK ${String(row.player_name).split(' ')[0].toUpperCase()}'S JERSEY + TEE SIZES</a>
       </div>
@@ -836,13 +878,13 @@ function sizesEmail(row: any, id: string): { subject: string; html: string } {
     subject: `${first}'s glow gear needs a size - Lights Out Invitational`,
     html: emailShell(`
       <p style="margin:0 0 6px;font-size:19px;font-weight:bold;color:#39ff14;">CONFIRMED. ${String(row.player_name).toUpperCase()} IS OFFICIALLY IN.</p>
-      <p style="margin:0 0 14px;">${first} is locked in for the <b style="color:#7fd8ff;">Lights Out Invitational</b> - June 11-13, 2027 in St. Louis. The first glow-in-the-dark hockey tournament in UHT history, and ${first} is part of it.</p>
+      <p style="margin:0 0 14px;">${first} is locked in for the <b style="color:#7fd8ff;">Lights Out Invitational</b> - ${locOf(row.location).whenWhere}. A glow-in-the-dark hockey tournament, and ${first} is part of it.</p>
       <p style="margin:0 0 14px;">Now that ${first} is in, we need sizes so we can start working on ${first}'s <b style="color:#7fd8ff;">custom glow jersey</b>. It takes about 30 seconds.</p>
       <p style="margin:0 0 16px;">While you are there, tell us the <b style="color:#7fd8ff;">number and last name</b> you want on the back of ${first}'s jerseys. Number requests are first come, first served within each team, so the sooner the better.</p>
       <div style="text-align:center;margin:0 0 18px;">
         <a href="https://ultimatetournaments.com/lights-out/size?id=${id}" style="display:inline-block;background:linear-gradient(90deg,#39ff14,#00ccff);color:#04091a;text-decoration:none;font-weight:bold;padding:13px 34px;border-radius:999px;font-size:15px;">PICK ${first.toUpperCase()}'S SIZES</a>
       </div>
-      <p style="margin:0 0 18px;color:#7fd8ff;font-size:13px;text-align:center;">Everything will be waiting at check-in, right before our opening ceremonies on June 11th.</p>
+      <p style="margin:0 0 18px;color:#7fd8ff;font-size:13px;text-align:center;">Everything will be waiting at check-in${locOf(row.location).key === 'madison' ? '.' : ', right before our opening ceremonies on June 11th.'}</p>
       ${balance > 0 ? `
       <div style="border-top:1px solid rgba(0,204,255,.25);padding-top:16px;margin:0 0 18px;">
         <p style="margin:0 0 10px;color:#ffb84d;"><b>Balance due: $${(balance / 100).toFixed(0)}.</b> Your deposit got ${first}'s spot - pay the balance as soon as possible to be fully locked in for June.</p>
@@ -1418,6 +1460,86 @@ lightsOutRoutes.post('/admin/soldout-emails', async (c) => {
   return c.json({ success: true, data: { sent: sent.length, remaining: left, unsubscribed } });
 });
 
+// Admin: announce Madison to the sold-out waitlist. The waitlist was
+// promised the first opportunity to register when the second location
+// landed - this is that email. Batched like the other senders: ?test=email
+// sends one sample, ?dry=1 counts, otherwise sends up to ?batch (default 20,
+// max 40) per call. Idempotent via madison_invite_sent_at; families who
+// already paid for Madison are skipped.
+lightsOutRoutes.post('/admin/madison-waitlist-invites', authMiddleware, requireRole('admin', 'director'), async (c) => {
+  const db = c.env.DB;
+  try { await db.prepare('ALTER TABLE lights_out_registrations ADD COLUMN madison_invite_sent_at TEXT').run(); } catch {}
+
+  const madisonEmail = (row: any) => {
+    const first = String(row.player_name || '').trim().split(/\s+/)[0] || 'your player';
+    return {
+      subject: `The second Lights Out location is OFFICIAL - ${first} hears it first`,
+      html: emailShell(`
+        <p style="margin:0 0 14px;text-align:center;"><span style="display:inline-block;background:#04091a;border:1px solid rgba(57,255,20,.6);border-radius:10px;padding:12px 26px;font-size:17px;font-weight:bold;letter-spacing:2px;color:#39ff14;">MADISON, WISCONSIN</span></p>
+        <p style="margin:0 0 14px;">Hi ${row.parent_name},</p>
+        <p style="margin:0 0 14px;">We said the waitlist would hear it first, and here it is: the <b style="color:#7fd8ff;">second Lights Out Invitational</b> is official. Home ice is <b style="color:#39ff14;">Legacy20 in DeForest (Madison), WI</b>, and the exact dates are being finalized now - you will get them the moment they lock.</p>
+        <p style="margin:0 0 14px;">Because ${first} is on the waitlist, you are getting this <b style="color:#39ff14;">before anyone else hears a word</b>. Registration works the same as St. Louis: $550 per player, or a $200 non-refundable deposit holds the spot, with every piece of custom Madison-edition swag included - glow jerseys, collector stick, glow puck, tee, trading cards, ring and the UHT duffle.</p>
+        <p style="margin:0 0 16px;text-align:center;">
+          <a href="https://ultimatetournaments.com/lights-out/madison/" style="display:inline-block;background:#39ff14;color:#04091a;text-decoration:none;font-weight:bold;padding:14px 36px;border-radius:10px;font-size:15px;">REGISTER FOR MADISON</a>
+        </p>
+        <p style="margin:0 0 14px;">If ${first} earned a Three Stars selection at any UHT event, register straight off the page. No star yet? Hit <b style="color:#7fd8ff;">Request an Invite</b> on the page - it is free, and waitlist families go to the top of the review pile.</p>
+        <p style="margin:0;color:#ffb84d;font-size:13px;font-weight:bold;">St. Louis sold out in 7 days. A waitlist spot does not hold a Madison spot - registration does.</p>
+      `),
+    };
+  };
+
+  const pending = () => db.prepare(`
+    SELECT id, player_name, parent_name, email FROM lights_out_registrations r
+    WHERE status = 'waitlist'
+      AND email IS NOT NULL AND email != '' AND madison_invite_sent_at IS NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM lights_out_registrations p
+        WHERE LOWER(p.email) = LOWER(r.email) AND COALESCE(p.location,'stl') = 'madison'
+          AND COALESCE(p.amount_paid_cents, 0) > 0 AND p.status != 'refunded'
+      )
+    ORDER BY created_at, id
+  `).all<any>();
+
+  const body = await c.req.json().catch(() => ({} as any));
+  const test = String(c.req.query('test') || body?.test || '').trim();
+  if (test) {
+    const rows = (await pending()).results || [];
+    if (!rows.length) return c.json({ success: false, error: 'No waitlist rows to sample' }, 404);
+    const m = madisonEmail(rows[0]);
+    await sendEmail(c.env, test, `[TEST] ${m.subject}`, m.html);
+    return c.json({ success: true, data: { test, sampled: rows[0].player_name } });
+  }
+
+  if (c.req.query('dry') || body?.dry) {
+    const rows = (await pending()).results || [];
+    return c.json({ success: true, data: { remaining: rows.length } });
+  }
+
+  const batch = Math.min(parseInt(c.req.query('batch') || '20', 10) || 20, 40);
+  const rows = ((await pending()).results || []).slice(0, batch);
+  const supp = await unsubscribedSet(db, rows.map((r: any) => r.email));
+  const sent: string[] = [];
+  let unsubscribed = 0;
+  for (const row of rows) {
+    if (supp.has(String(row.email || '').toLowerCase())) {
+      await db.prepare(`UPDATE lights_out_registrations SET madison_invite_sent_at = 'skipped-unsubscribed' WHERE id = ?`).bind(row.id).run();
+      unsubscribed++;
+      continue;
+    }
+    const m = madisonEmail(row);
+    await sendEmail(c.env, row.email, m.subject, m.html);
+    await db.prepare(`UPDATE lights_out_registrations SET madison_invite_sent_at = datetime('now') WHERE id = ?`).bind(row.id).run();
+    sent.push(row.player_name);
+    await new Promise(res => setTimeout(res, 650));
+  }
+  const left = ((await pending()).results || []).length;
+  if (sent.length > 0 && left === 0) {
+    await sendEmail(c.env, 'johnny@ultimatetournaments.com', 'Lights Out: Madison announcement sent to the full waitlist',
+      emailShell(`<p style="margin:0;">Every sold-out waitlist family has now been told about Madison (Legacy20, DeForest) with the register link. Watch the admin Lights Out page, Madison tab, for registrations.</p>`));
+  }
+  return c.json({ success: true, data: { sent: sent.length, remaining: left, unsubscribed } });
+});
+
 // Admin: send yourself a copy of the acceptance email for any eligible row
 lightsOutRoutes.post('/admin/test-approved-email', authMiddleware, requireRole('admin', 'director'),
   zValidator('json', z.object({ registrationId: z.string().min(1), to: z.string().email() })), async (c) => {
@@ -1475,13 +1597,13 @@ export async function remindIncompleteCheckouts(env: Env): Promise<{ sent: numbe
       },
       body: new URLSearchParams({
         'mode': 'payment',
-        'success_url': `https://ultimatetournaments.com/lights-out/?reg=${r.id}&session_id={CHECKOUT_SESSION_ID}`,
-        'cancel_url': 'https://ultimatetournaments.com/lights-out/?cancelled=1',
+        'success_url': `${locOf(r.location).page}?reg=${r.id}&session_id={CHECKOUT_SESSION_ID}`,
+        'cancel_url': `${locOf(r.location).page}?cancelled=1`,
         'customer_email': String(r.email),
         'line_items[0][price_data][currency]': 'usd',
         'line_items[0][price_data][unit_amount]': String(chargeCents),
-        'line_items[0][price_data][product_data][name]': isDeposit ? 'Lights Out Invitational - $200 Non-Refundable Deposit' : 'Lights Out Invitational - Player Registration (Paid in Full)',
-        'line_items[0][price_data][product_data][description]': `${r.player_name} · St. Louis, MO · jerseys, stick, puck, tee and duffle included${isDeposit ? ' · $350 balance due before the event' : ''}`,
+        'line_items[0][price_data][product_data][name]': isDeposit ? `Lights Out Invitational${locOf(r.location).productSuffix} - $200 Non-Refundable Deposit` : `Lights Out Invitational${locOf(r.location).productSuffix} - Player Registration (Paid in Full)`,
+        'line_items[0][price_data][product_data][description]': `${r.player_name} · ${locOf(r.location).stripeCity} · jerseys, stick, puck, tee and duffle included${isDeposit ? ' · $350 balance due before the event' : ''}`,
         'line_items[0][quantity]': '1',
         'metadata[lights_out_reg_id]': String(r.id),
         'metadata[player_name]': String(r.player_name),
@@ -1496,7 +1618,7 @@ export async function remindIncompleteCheckouts(env: Env): Promise<{ sent: numbe
       emailShell(`
         <h2 style="margin:0 0 14px;color:#39ff14;font-size:19px;">One step left</h2>
         <p style="margin:0 0 14px;">Hi ${r.parent_name},</p>
-        <p style="margin:0 0 14px;">You started <b style="color:#7fd8ff;">${r.player_name}</b>'s registration for the Lights Out Invitational - June 11-13, 2027 in St. Louis - but the payment never went through, so the spot is not locked in yet.</p>
+        <p style="margin:0 0 14px;">You started <b style="color:#7fd8ff;">${r.player_name}</b>'s registration for the Lights Out Invitational - ${locOf(r.location).whenWhere} - but the payment never went through, so the spot is not locked in yet.</p>
         <p style="margin:0 0 14px;">A heads up on timing: registrations are moving fast, and at this pace the event will be sold out this week. ${isDeposit ? 'The $200 non-refundable deposit is all it takes to hold the spot.' : ''}</p>
         <p style="margin:0 0 16px;text-align:center;">
           <a href="${session.url}" style="display:inline-block;background:#39ff14;color:#04091a;text-decoration:none;font-weight:bold;padding:14px 36px;border-radius:10px;font-size:15px;">${isDeposit ? 'FINISH PAYMENT - $200 DEPOSIT' : 'FINISH PAYMENT - $550'}</a>

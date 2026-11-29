@@ -1,0 +1,553 @@
+'use client';
+
+/*
+  LIGHTS OUT INVITATIONAL - MADISON. The second location, promised to the
+  sold-out St. Louis waitlist. Same rules (Three Stars earn invites, others
+  request one), same pricing ($550 / $200 deposit), all-new Madison-edition
+  swag designs. Purple treatment sets it apart from the green STL page.
+  Every API call tags location: 'madison'.
+*/
+
+/* eslint-disable react/no-unescaped-entities */
+
+import { useEffect, useState } from 'react';
+import { Oswald, Rajdhani } from 'next/font/google';
+
+const oswald = Oswald({ subsets: ['latin'], weight: ['700'] });
+const rajdhani = Rajdhani({ subsets: ['latin'], weight: ['500', '600', '700'] });
+
+const API = 'https://uht.chad-157.workers.dev/api/lights-out';
+const LOCATION = 'madison';
+
+// Identical swag package to St. Louis - the Madison designs are their own
+// and get revealed as they are finished, so these cards run icon-first.
+const SWAG: { name: string; desc: string; icon: string }[] = [
+  { name: 'Two Custom Jerseys', desc: 'Home and away glow-edition jerseys in an all-new Madison design, made for this event only. Keep both.', icon: 'M16 3l2 3h3v6l-2 1v8H5v-8l-2-1V6h3l2-3h8z' },
+  { name: 'Custom Hockey Stick Collectible', desc: 'A Madison-edition collector stick. Made once, never again.', icon: 'M4 17l6-6 4 4 6-6M4 7h4v4' },
+  { name: 'Custom Glow UHT Puck', desc: 'A collector glow-in-the-dark UHT puck. Nobody else can get one.', icon: 'M12 12m-8 0a8 3.5 0 1 0 16 0a8 3.5 0 1 0 -16 0' },
+  { name: 'Glow T-Shirt', desc: 'A custom glow tee for every player. Lights off, logo on.', icon: 'M8 4l4 2 4-2 4 4-3 3v9H7v-9L4 8l4-4z' },
+  { name: 'UHT Duffle Bag', desc: 'A full-size UHT duffle bag to haul it all home in.', icon: 'M3 9h18v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9zm5 0V7a4 4 0 018 0v2' },
+  { name: 'Custom Trading Cards', desc: 'Your own player trading card - name, number, and photo, printed like the pros.', icon: 'M7 5h10a2 2 0 012 2v12a2 2 0 01-2 2H7a2 2 0 01-2-2V7a2 2 0 012-2zm2-2h8M9 10h6M9 13h6M9 16h4' },
+  { name: 'Trading Card Booklet', desc: 'A collector booklet to hold every card from the event - trade your way to the full set.', icon: 'M4 5a2 2 0 012-2h6v18H6a2 2 0 01-2-2V5zm8-2h6a2 2 0 012 2v14a2 2 0 01-2 2h-6M12 3v18' },
+  { name: 'Custom Lights Out Ring', desc: 'A heavyweight custom ring made only for this event. Wear the night forever.', icon: 'M12 14m-6 0a6 6 0 1 0 12 0a6 6 0 1 0 -12 0M9 8l3-5 3 5' },
+  { name: 'And We Are Not Done', desc: 'More exclusive swag is being added. Madison hears about it first.', icon: 'M12 3v18M3 12h18' },
+];
+
+function RequestInviteModal({ onClose }: { onClose: () => void }) {
+  const [f, setF] = useState({ playerName: '', teamName: '', birthYear: '', position: '', parentName: '', email: '', phone: '', reason: '' });
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const set = (k: string, v: string) => setF(prev => ({ ...prev, [k]: v }));
+  const inputCls = 'w-full rounded-xl px-4 py-2.5 text-sm text-white bg-[#0a1228] border border-[#1d3a56] focus:border-[#a855f7] focus:outline-none placeholder:text-white/30';
+
+  const submit = async () => {
+    setError('');
+    if (!f.playerName.trim() || !f.teamName.trim() || !f.parentName.trim() || !/^\S+@\S+\.\S+$/.test(f.email)) {
+      setError('Please fill in the player, team, parent name, and a valid email.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await fetch(`${API}/request-invite`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...f, location: LOCATION, playerName: f.playerName.trim(), teamName: f.teamName.trim(), parentName: f.parentName.trim(), email: f.email.trim() }),
+      });
+      const j = await res.json();
+      if (j.success) { setDone(true); setBusy(false); return; }
+      setError(typeof j.error === 'string' ? j.error : 'Something went wrong - please try again.');
+    } catch {
+      setError('Something went wrong - please try again.');
+    }
+    setBusy(false);
+  };
+
+  return (
+    <div className="fixed inset-0 z-[3000] flex items-center justify-center p-4" style={{ background: 'rgba(2,5,14,.86)' }} onClick={onClose}>
+      <div className="relative w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-3xl p-6 sm:p-8" style={{ background: '#070d20', border: '1px solid rgba(168,85,247,.45)', boxShadow: '0 0 60px rgba(168,85,247,.22)' }} onClick={(e) => e.stopPropagation()}>
+        <button type="button" onClick={onClose} aria-label="Close"
+          className="absolute top-3.5 right-3.5 w-10 h-10 rounded-full flex items-center justify-center text-white/80 hover:text-white transition z-10"
+          style={{ background: 'rgba(10,18,40,.9)', border: '1px solid rgba(168,85,247,.4)' }}>
+          <svg style={{ width: 18, height: 18 }} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.4}><path strokeLinecap="round" d="M6 6l12 12M18 6L6 18" /></svg>
+        </button>
+        {done ? (
+          <div className="text-center py-6">
+            <p className="text-[12px] font-black tracking-[0.35em] text-[#39ff14] lo-glow-green mb-4">REQUEST RECEIVED</p>
+            <p className="text-white text-xl font-black mb-3">You're on the list.</p>
+            <p className="text-white/70 text-sm leading-relaxed mb-6">We read every single request - some of the best players on the ice never show up on a scoresheet, and that's exactly why the request list exists. Three Stars winners get the first spots, and we go straight to the request list to fill out the roster. We'll email you either way.</p>
+            <button onClick={onClose} className="px-7 py-3 rounded-full text-sm font-black bg-gradient-to-r from-[#a855f7] to-[#00ccff] text-[#04091a]">DONE</button>
+          </div>
+        ) : (
+          <>
+            <p className={`${rajdhani.className} text-sm font-semibold tracking-[0.35em] text-[#c88bff] mb-1`}>NO STAR YET?</p>
+            <h3 className={`${rajdhani.className} text-3xl font-bold tracking-[0.08em] text-white lo-glow-purple mb-1`}>REQUEST AN INVITE</h3>
+            <p className="text-white/60 text-[13px] leading-relaxed mb-1.5">Think your player belongs on glowing ice in Madison? Tell us who they are and why.</p>
+            <p className={`${rajdhani.className} text-[#ffb84d]/85 text-sm font-semibold tracking-[0.1em] mb-4`}>REQUESTING DOES NOT MEAN APPROVAL - THIS IS A VERY LIMITED EVENT AND FIRST SPOTS GO TO OUR THREE STARS WINNERS</p>
+            <div className="space-y-3">
+              <input className={inputCls} placeholder="Player full name *" value={f.playerName} onChange={(e) => set('playerName', e.target.value)} />
+              <input className={inputCls} placeholder="Team name *" value={f.teamName} onChange={(e) => set('teamName', e.target.value)} />
+              <div className="grid grid-cols-2 gap-3">
+                <input className={inputCls} placeholder="Birth year" value={f.birthYear} onChange={(e) => set('birthYear', e.target.value)} />
+                <select className={inputCls} value={f.position} onChange={(e) => set('position', e.target.value)} style={{ color: f.position ? '#fff' : 'rgba(255,255,255,.35)' }}>
+                  <option value="" style={{ color: '#6e6e73', backgroundColor: '#fff' }}>Position</option>
+                  {['Forward', 'Defense', 'Goalie'].map((p) => <option key={p} value={p} style={{ color: '#111', backgroundColor: '#fff' }}>{p}</option>)}
+                </select>
+              </div>
+              <input className={inputCls} placeholder="Parent / guardian name *" value={f.parentName} onChange={(e) => set('parentName', e.target.value)} />
+              <div className="grid grid-cols-2 gap-3">
+                <input className={inputCls} type="email" placeholder="Email *" value={f.email} onChange={(e) => set('email', e.target.value)} />
+                <input className={inputCls} placeholder="Phone" value={f.phone} onChange={(e) => set('phone', e.target.value)} />
+              </div>
+              <textarea className={`${inputCls} min-h-[80px]`} maxLength={2500} placeholder="Why should your player be considered?" value={f.reason} onChange={(e) => set('reason', e.target.value)} />
+              {error && <p className="text-[#ff6b81] text-xs">{error}</p>}
+              <button onClick={submit} disabled={busy}
+                className={`${rajdhani.className} w-full py-3.5 rounded-full text-base font-bold tracking-[0.12em] bg-gradient-to-r from-[#a855f7] to-[#00ccff] text-[#04091a] hover:brightness-110 transition disabled:opacity-50`}>
+                {busy ? 'SENDING…' : 'SUBMIT REQUEST'}
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function RegisterModal({ onClose, onRequestInstead, initialCode }: { onClose: () => void; onRequestInstead: () => void; initialCode?: string }) {
+  const [mode, setMode] = useState<'star' | 'code'>(initialCode ? 'code' : 'star');
+  const [events, setEvents] = useState<any[]>([]);
+  const [f, setF] = useState({ playerName: '', jerseyNumber: '', teamName: '', starEventId: '', inviteCode: initialCode || '', birthYear: '', position: '', jerseySize: '', teeSize: '', parentName: '', email: '', phone: '', payType: 'full' });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  // Division goalie spots at cap: the API refuses checkout and we flip the
+  // modal into free-waitlist mode instead
+  const [waitOffer, setWaitOffer] = useState(false);
+  const [waitDone, setWaitDone] = useState(false);
+
+  useEffect(() => {
+    fetch(`${API}/events`).then(r => r.json()).then(j => { if (j.success) setEvents(j.data || []); }).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const set = (k: string, v: string) => {
+    setF(prev => ({ ...prev, [k]: v }));
+    if (k === 'position' || k === 'birthYear') setWaitOffer(false);
+  };
+  const inputCls = 'w-full rounded-xl px-4 py-2.5 text-sm text-white bg-[#0a1228] border border-[#1d3a56] focus:border-[#a855f7] focus:outline-none placeholder:text-white/30';
+
+  const submit = async () => {
+    setError('');
+    const usingCode = mode === 'code';
+    if (!f.playerName.trim() || !f.teamName.trim() || !f.parentName.trim() || !/^\S+@\S+\.\S+$/.test(f.email)
+      || (!usingCode && !f.starEventId) || (usingCode && f.inviteCode.trim().length < 4)) {
+      setError(usingCode
+        ? 'Please fill in the player, team, parent name, a valid email, and your invite code.'
+        : 'Please fill in the player, team, event, parent name, and a valid email.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await fetch(`${API}/register`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...f,
+          location: LOCATION,
+          starEventId: mode === 'code' ? undefined : f.starEventId,
+          inviteCode: mode === 'code' ? f.inviteCode.trim().toUpperCase() : undefined,
+          playerName: f.playerName.trim(), teamName: f.teamName.trim(), parentName: f.parentName.trim(), email: f.email.trim(),
+        }),
+      });
+      const j = await res.json();
+      if (j.success && j.data?.checkoutUrl) {
+        window.location.href = j.data.checkoutUrl; // off to Stripe - $550 per player
+        return;
+      }
+      if (j.goalieWaitlist) {
+        setWaitOffer(true);
+        setBusy(false);
+        return;
+      }
+      setError(typeof j.error === 'string' ? j.error : 'Something went wrong - please try again.');
+    } catch {
+      setError('Something went wrong - please try again.');
+    }
+    setBusy(false);
+  };
+
+  const joinWaitlist = async () => {
+    setError('');
+    if (!f.playerName.trim() || !f.teamName.trim() || !f.parentName.trim() || !/^\S+@\S+\.\S+$/.test(f.email)) {
+      setError('Please fill in the player, team, parent name, and a valid email to join the waitlist.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await fetch(`${API}/goalie-waitlist`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          location: LOCATION,
+          playerName: f.playerName.trim(), teamName: f.teamName.trim(), birthYear: f.birthYear.trim() || undefined,
+          position: 'Goalie', parentName: f.parentName.trim(), email: f.email.trim(), phone: f.phone || undefined,
+        }),
+      });
+      const j = await res.json();
+      if (j.success) { setWaitDone(true); setBusy(false); return; }
+      setError(typeof j.error === 'string' ? j.error : 'Something went wrong - please try again.');
+    } catch {
+      setError('Something went wrong - please try again.');
+    }
+    setBusy(false);
+  };
+
+  return (
+    <div className="fixed inset-0 z-[3000] flex items-center justify-center p-4" style={{ background: 'rgba(2,5,14,.86)' }} onClick={onClose}>
+      <div className="relative w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-3xl p-6 sm:p-8" style={{ background: '#070d20', border: '1px solid rgba(168,85,247,.45)', boxShadow: '0 0 60px rgba(168,85,247,.22)' }} onClick={(e) => e.stopPropagation()}>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close"
+          className="absolute top-3.5 right-3.5 w-10 h-10 rounded-full flex items-center justify-center text-white/80 hover:text-white transition z-10"
+          style={{ background: 'rgba(10,18,40,.9)', border: '1px solid rgba(168,85,247,.4)' }}
+        >
+          <svg style={{ width: 18, height: 18 }} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.4}><path strokeLinecap="round" d="M6 6l12 12M18 6L6 18" /></svg>
+        </button>
+        {waitDone ? (
+          <div className="text-center py-6">
+            <p className="text-[12px] font-black tracking-[0.35em] text-[#ffb84d] mb-4">ON THE GOALIE WAITLIST</p>
+            <p className="text-white text-xl font-black mb-3">{f.playerName.split(' ')[0] || 'Your goalie'} is on the list.</p>
+            <p className="text-white/70 text-sm leading-relaxed mb-6">Goalie spots for this age group are sold out. No payment was taken - the moment a spot opens, we email you a single-use invite code, in waitlist order. A confirmation is on its way to your inbox.</p>
+            <button onClick={onClose} className="px-7 py-3 rounded-full text-sm font-black text-[#04091a]" style={{ background: 'linear-gradient(90deg,#ffb84d,#ff8a3d)' }}>DONE</button>
+          </div>
+        ) : (
+          <>
+            <p className={`${rajdhani.className} text-sm font-semibold tracking-[0.35em] text-[#39ff14] mb-1`}>OFFICIAL REGISTRATION - MADISON</p>
+            <h3 className={`${rajdhani.className} text-3xl font-bold tracking-[0.08em] text-white lo-glow-purple mb-1`}>CLAIM YOUR SPOT</h3>
+            <p className="text-white/60 text-[13px] leading-relaxed mb-1.5">For Three Stars winners and invite code holders. Tell us where your player earned their Three Star - we verify every registration against the official scoresheets before the invite is confirmed.</p>
+            <p className={`${rajdhani.className} text-[#39ff14] text-base font-bold tracking-[0.08em] mb-1`}>$550 PER PLAYER (OR $200 DEPOSIT) &middot; ALL SWAG INCLUDED</p>
+            <p className={`${rajdhani.className} text-[#ffb84d]/85 text-sm font-semibold tracking-[0.12em] mb-4`}>ST. LOUIS SOLD OUT IN 7 DAYS &middot; A $200 DEPOSIT HOLDS YOUR SPOT</p>
+            <div className="space-y-3">
+              {/* How are you invited? */}
+              <div className="grid grid-cols-2 gap-2">
+                {([['star', 'EARNED A THREE STAR'], ['code', 'I HAVE AN INVITE CODE']] as const).map(([val, label]) => (
+                  <button key={val} type="button" onClick={() => setMode(val)}
+                    className={`${rajdhani.className} rounded-xl px-3 py-2.5 text-[13px] font-bold tracking-[0.1em] transition-all`}
+                    style={mode === val
+                      ? { background: 'rgba(168,85,247,.12)', border: '2px solid rgba(168,85,247,.75)', color: '#c88bff', boxShadow: '0 0 18px rgba(168,85,247,.2)' }
+                      : { background: 'rgba(10,18,40,.6)', border: '2px solid rgba(29,58,86,.9)', color: 'rgba(255,255,255,.55)' }}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <div className="grid grid-cols-3 gap-3">
+                <input className={`${inputCls} col-span-2`} placeholder="Player full name *" value={f.playerName} onChange={(e) => set('playerName', e.target.value)} />
+                <input className={inputCls} placeholder="Jersey #" inputMode="numeric" value={f.jerseyNumber} onChange={(e) => set('jerseyNumber', e.target.value.replace(/[^0-9]/g, '').slice(0, 2))} />
+              </div>
+              <input className={inputCls} placeholder="Team name *" value={f.teamName} onChange={(e) => set('teamName', e.target.value)} />
+              {mode === 'star' ? (
+                <select className={inputCls} value={f.starEventId} onChange={(e) => set('starEventId', e.target.value)} style={{ color: f.starEventId ? '#fff' : 'rgba(255,255,255,.35)' }}>
+                  <option value="" style={{ color: '#6e6e73', backgroundColor: '#fff' }}>Event where the star was earned *</option>
+                  {events.map((ev) => <option key={ev.id} value={ev.id} style={{ color: '#111', backgroundColor: '#fff' }}>{ev.name}</option>)}
+                </select>
+              ) : (
+                <input className={inputCls} placeholder="Invite code (from your approval email) *" value={f.inviteCode}
+                  onChange={(e) => set('inviteCode', e.target.value.toUpperCase())} style={{ letterSpacing: '2px' }} />
+              )}
+              <p className="text-white/55 text-[12px] leading-snug">
+                No Three Star and no code yet?{' '}
+                <button type="button" onClick={onRequestInstead} className="text-[#39ff14] font-bold underline underline-offset-2 hover:brightness-110">
+                  Request an invite instead - it&apos;s free
+                </button>
+                {' '}- no payment to request.
+              </p>
+              <div className="grid grid-cols-2 gap-3">
+                <input className={inputCls} placeholder="Birth year" value={f.birthYear} onChange={(e) => set('birthYear', e.target.value)} />
+                <select className={inputCls} value={f.position} onChange={(e) => set('position', e.target.value)} style={{ color: f.position ? '#fff' : 'rgba(255,255,255,.35)' }}>
+                  <option value="" style={{ color: '#6e6e73', backgroundColor: '#fff' }}>Position</option>
+                  {['Forward', 'Defense', 'Goalie'].map((p) => <option key={p} value={p} style={{ color: '#111', backgroundColor: '#fff' }}>{p}</option>)}
+                </select>
+              </div>
+              {/* Swag sizes - collected up front so the order sheet fills itself */}
+              <div className="grid grid-cols-2 gap-3">
+                <select className={inputCls} value={f.jerseySize} onChange={(e) => set('jerseySize', e.target.value)} style={{ color: f.jerseySize ? '#fff' : 'rgba(255,255,255,.35)' }}>
+                  <option value="" style={{ color: '#6e6e73', backgroundColor: '#fff' }}>Jersey size</option>
+                  {['Youth S', 'Youth M', 'Youth L', 'Youth XL', 'Adult S', 'Adult M', 'Adult L', 'Adult XL', 'Adult XXL', 'Goalie Cut Youth S', 'Goalie Cut Youth M', 'Goalie Cut Youth L', 'Goalie Cut Youth XL', 'Goalie Cut Adult S', 'Goalie Cut Adult M', 'Goalie Cut Adult L', 'Goalie Cut Adult XL', 'Goalie Cut Adult XXL'].map((p) => <option key={p} value={p} style={{ color: '#111', backgroundColor: '#fff' }}>{p}</option>)}
+                </select>
+                <select className={inputCls} value={f.teeSize} onChange={(e) => set('teeSize', e.target.value)} style={{ color: f.teeSize ? '#fff' : 'rgba(255,255,255,.35)' }}>
+                  <option value="" style={{ color: '#6e6e73', backgroundColor: '#fff' }}>Tee size</option>
+                  {['Youth S', 'Youth M', 'Youth L', 'Youth XL', 'Adult S', 'Adult M', 'Adult L', 'Adult XL', 'Adult XXL'].map((p) => <option key={p} value={p} style={{ color: '#111', backgroundColor: '#fff' }}>{p}</option>)}
+                </select>
+              </div>
+              <input className={inputCls} placeholder="Parent / guardian name *" value={f.parentName} onChange={(e) => set('parentName', e.target.value)} />
+              <div className="grid grid-cols-2 gap-3">
+                <input className={inputCls} type="email" placeholder="Email *" value={f.email} onChange={(e) => set('email', e.target.value)} />
+                <input className={inputCls} type="tel" placeholder="Phone" value={f.phone} onChange={(e) => set('phone', e.target.value)} />
+              </div>
+              {waitOffer ? (
+                <>
+                  <div className="rounded-2xl px-4 py-4" style={{ background: 'rgba(255,184,77,.08)', border: '1px solid rgba(255,184,77,.55)' }}>
+                    <p className={`${rajdhani.className} text-[#ffb84d] text-sm font-bold tracking-[0.12em] mb-1`}>GOALIE SPOTS ARE SOLD OUT FOR THIS AGE GROUP</p>
+                    <p className="text-white/65 text-[12px] leading-snug">That is how fast this event is moving. Join the free goalie waitlist - no payment - and the moment a spot opens, we email you a single-use invite code. Codes go out in waitlist order.</p>
+                  </div>
+                  {error && <p className="text-[#ff6b6b] text-xs font-semibold">{error}</p>}
+                  <button onClick={joinWaitlist} disabled={busy}
+                    className="w-full py-3.5 rounded-full text-sm font-black text-[#04091a] shadow-[0_0_30px_rgba(255,184,77,.3)] hover:brightness-110 transition disabled:opacity-60"
+                    style={{ background: 'linear-gradient(90deg,#ffb84d,#ff8a3d)' }}>
+                    {busy ? 'JOINING…' : 'JOIN THE GOALIE WAITLIST - FREE'}
+                  </button>
+                  <p className="text-white/40 text-[11px] text-center">No charge to join the waitlist. Your confirmation email arrives right away.</p>
+                </>
+              ) : (
+                <>
+              {/* payment plan stepper */}
+              <div className="grid grid-cols-2 gap-3 pt-1">
+                {[
+                  ['full', 'PAY IN FULL', '$550', 'Everything locked in today'],
+                  ['deposit', 'DEPOSIT', '$200', 'Non-refundable · $350 due before the event'],
+                ].map(([val, label, price, sub]) => (
+                  <button key={val} type="button" onClick={() => set('payType', val)}
+                    className="rounded-2xl px-4 py-3.5 text-left transition-all"
+                    style={f.payType === val
+                      ? { background: 'rgba(57,255,20,.1)', border: '2px solid rgba(57,255,20,.7)', boxShadow: '0 0 22px rgba(57,255,20,.2)' }
+                      : { background: 'rgba(10,18,40,.6)', border: '2px solid rgba(29,58,86,.9)' }}>
+                    <span className={`${rajdhani.className} block text-sm font-bold tracking-[0.15em] ${f.payType === val ? 'text-[#39ff14]' : 'text-white/60'}`}>{label}</span>
+                    <span className={`${rajdhani.className} block text-2xl font-bold ${f.payType === val ? 'text-white' : 'text-white/70'}`}>{price}</span>
+                    <span className="block text-[11px] leading-snug mt-0.5 text-white/45">{sub}</span>
+                  </button>
+                ))}
+              </div>
+              {error && <p className="text-[#ff6b6b] text-xs font-semibold">{error}</p>}
+              <button onClick={submit} disabled={busy}
+                className="w-full py-3.5 rounded-full text-sm font-black bg-gradient-to-r from-[#a855f7] to-[#00ccff] text-[#04091a] shadow-[0_0_30px_rgba(168,85,247,.35)] hover:brightness-110 transition disabled:opacity-60">
+                {busy ? 'STARTING CHECKOUT…' : f.payType === 'deposit' ? 'REGISTER + PAY $200 DEPOSIT' : 'REGISTER + PAY $550'}
+              </button>
+              <p className="text-white/40 text-[11px] text-center">Secure payment by Stripe. Invites are confirmed by the UHT team - Three Stars recipients only.</p>
+                </>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export default function LightsOutMadisonPage() {
+  const [showRegister, setShowRegister] = useState(false);
+  const [showRequest, setShowRequest] = useState(false);
+  const [inviteCode, setInviteCode] = useState<string | undefined>(undefined);
+  const [paidState, setPaidState] = useState<null | 'verifying' | 'paid' | 'failed'>(null);
+
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    // Approval emails link here with ?invite=GLOW-XXXXX - open the form with
+    // the code already in place so families never hunt for where it goes
+    const inv = q.get('invite');
+    if (inv || q.get('register')) {
+      if (inv) setInviteCode(inv);
+      setShowRegister(true);
+      window.history.replaceState({}, '', '/lights-out/madison/');
+      return;
+    }
+    // Back from Stripe: confirm the session actually paid, then celebrate
+    const reg = q.get('reg');
+    const sid = q.get('session_id');
+    if (!reg || !sid) return;
+    window.history.replaceState({}, '', '/lights-out/madison/');
+    setPaidState('verifying');
+    fetch(`${API}/register/${encodeURIComponent(reg)}/verify?session_id=${encodeURIComponent(sid)}`)
+      .then(r => r.json())
+      .then(j => setPaidState(j.success ? 'paid' : 'failed'))
+      .catch(() => setPaidState('failed'));
+  }, []);
+
+  return (
+    <div className="min-h-screen bg-[#04091a] text-white overflow-hidden" style={{ fontFamily: 'ui-sans-serif, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif' }}>
+      <style>{`
+        @keyframes loPulse { 0%,100% { opacity: .55 } 50% { opacity: 1 } }
+        @keyframes loFloat { 0%,100% { transform: translateY(0) } 50% { transform: translateY(-10px) } }
+        .lo-glow { text-shadow: 0 0 12px rgba(0,204,255,.9), 0 0 40px rgba(0,204,255,.55), 0 0 90px rgba(0,204,255,.3); }
+        .lo-glow-green { text-shadow: 0 0 12px rgba(57,255,20,.9), 0 0 42px rgba(57,255,20,.45); }
+        .lo-glow-purple { text-shadow: 0 0 12px rgba(168,85,247,.9), 0 0 42px rgba(168,85,247,.45); }
+        .lo-card { background: rgba(10,18,40,.75); border: 1px solid rgba(168,85,247,.25); box-shadow: 0 0 24px rgba(168,85,247,.07) inset; }
+        .lo-card:hover { border-color: rgba(168,85,247,.55); box-shadow: 0 0 30px rgba(168,85,247,.18); }
+      `}</style>
+
+      {/* dark arena photo backdrop */}
+      <div aria-hidden className="pointer-events-none fixed inset-0 bg-cover bg-center" style={{ backgroundImage: "url('/lights-out-arena.jpg')" }} />
+      <div aria-hidden className="pointer-events-none fixed inset-0" style={{ background: 'linear-gradient(180deg, rgba(4,9,26,.82) 0%, rgba(4,9,26,.55) 30%, rgba(4,9,26,.62) 65%, rgba(4,9,26,.9) 100%)' }} />
+      <div aria-hidden className="pointer-events-none fixed inset-0">
+        <div className="absolute -top-32 -left-32 w-[480px] h-[480px] rounded-full" style={{ background: 'radial-gradient(circle, rgba(168,85,247,.18), transparent 65%)' }} />
+        <div className="absolute top-1/3 -right-40 w-[520px] h-[520px] rounded-full" style={{ background: 'radial-gradient(circle, rgba(0,204,255,.13), transparent 65%)' }} />
+        <div className="absolute bottom-0 left-1/4 w-[560px] h-[420px] rounded-full" style={{ background: 'radial-gradient(circle, rgba(57,255,20,.07), transparent 65%)' }} />
+      </div>
+
+      <div className="relative max-w-5xl mx-auto px-5">
+        <div className="pt-6"><a href="/lights-out/" className="text-[#c88bff]/70 hover:text-[#c88bff] text-sm tracking-[0.2em] font-semibold transition">&larr; ALL LIGHTS OUT EVENTS</a></div>
+
+        {/* HERO */}
+        <div className="grid lg:grid-cols-[1.05fr_0.95fr] items-center gap-10 lg:gap-6 pt-8 pb-16 min-h-[72vh]">
+          <div className="text-center lg:text-left order-2 lg:order-1">
+            <div className="inline-flex items-center gap-2.5 px-5 py-2 rounded-full bg-white/5 backdrop-blur-sm border border-[#39ff14]/50 mb-7" style={{ animation: 'loPulse 2.6s ease-in-out infinite' }}>
+              <span className="w-2 h-2 rounded-full bg-[#39ff14]" />
+              <span className={`${rajdhani.className} text-sm font-bold tracking-[0.35em] pl-[0.35em] text-[#39ff14]`}>REGISTRATION OPEN</span>
+            </div>
+
+            <p className={`${rajdhani.className} text-sm font-semibold tracking-[0.5em] text-[#c88bff]/70 mb-3`}>UHT PRESENTS</p>
+            <h1 className={`${oswald.className} text-6xl sm:text-7xl lg:text-[86px] font-bold uppercase tracking-tight leading-[0.95] text-white`}>
+              <span className="bg-gradient-to-r from-[#a855f7] via-[#c88bff] to-[#ecd9ff] bg-clip-text text-transparent">LIGHTS OUT</span>
+              <br />
+              MADISON
+            </h1>
+
+            <p className={`${rajdhani.className} mt-5 text-2xl sm:text-3xl font-bold tracking-[0.14em] text-[#39ff14] lo-glow-green`}>THE SECOND LOCATION IS OFFICIAL</p>
+            <p className="mt-4 text-lg sm:text-xl text-white/60 leading-relaxed max-w-xl mx-auto lg:mx-0">
+              St. Louis sold out in 7 days. So we found a second rink and turned the lights off there too.
+              The arena goes dark, the ice glows - and this time, Wisconsin gets the night.
+            </p>
+            <p className={`${rajdhani.className} mt-3 text-[#c88bff]/80 text-base font-medium tracking-[0.3em]`}>LEGACY20 &middot; DEFOREST (MADISON), WI &middot; <span className="text-[#39ff14]">DATES ANNOUNCED SOON</span></p>
+
+            <div className="mt-9 flex flex-col sm:flex-row items-center lg:justify-start justify-center gap-4 flex-wrap">
+              <button onClick={() => setShowRegister(true)}
+                className={`${rajdhani.className} group px-10 py-4 rounded-full text-lg font-bold tracking-[0.12em] text-[#04091a] shadow-[0_0_40px_rgba(168,85,247,.4)] hover:brightness-110 active:scale-[0.98] transition-all`}
+                style={{ background: 'linear-gradient(90deg,#a855f7,#00ccff)' }}>
+                REGISTER NOW
+                <svg className="inline-block w-5 h-5 ml-2 -mt-0.5 group-hover:translate-x-1 transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}><path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" /></svg>
+              </button>
+              <button onClick={() => setShowRequest(true)} className={`${rajdhani.className} px-8 py-4 rounded-full text-lg font-semibold tracking-[0.12em] bg-white/5 backdrop-blur-sm text-white/85 border border-white/20 hover:bg-white/10 hover:border-[#a855f7]/50 transition-all`}>
+                REQUEST AN INVITE
+              </button>
+            </div>
+            <p className={`${rajdhani.className} mt-5 text-[#c88bff]/55 text-sm font-medium tracking-[0.25em]`}>$550 PER PLAYER &middot; $200 DEPOSIT HOLDS A SPOT &middot; ALL SWAG INCLUDED</p>
+          </div>
+
+          <div className="order-1 lg:order-2 flex justify-center">
+            <img
+              src="/lights-out-logo.png"
+              alt="UHT Lights Out Invitational Madison"
+              className="w-[280px] sm:w-[360px] lg:w-[470px] max-w-full"
+              style={{ filter: 'drop-shadow(0 0 28px rgba(168,85,247,.4)) drop-shadow(0 0 60px rgba(0,204,255,.2))', animation: 'loFloat 7s ease-in-out infinite' }}
+            />
+          </div>
+        </div>
+
+        {/* WAITLIST FIRST - why Madison exists */}
+        <div className="lo-card rounded-3xl p-7 sm:p-9 text-center mb-14" style={{ borderColor: 'rgba(57,255,20,.4)', boxShadow: '0 0 40px rgba(57,255,20,.1)' }}>
+          <p className={`${rajdhani.className} text-sm font-semibold tracking-[0.35em] text-[#39ff14] mb-2`}>WE KEPT OUR WORD</p>
+          <h2 className={`${rajdhani.className} text-3xl sm:text-4xl font-bold tracking-[0.08em] text-white lo-glow-green`}>THE WAITLIST HEARD IT FIRST</h2>
+          <p className="text-white/70 text-sm mt-4 max-w-2xl mx-auto leading-relaxed">
+            When St. Louis <b className="text-[#ffb84d]">sold out in 7 days</b>, we promised the waitlist a second location -
+            and that they would get the <b className="text-[#39ff14]">first opportunity to register</b>. This page is that promise, kept.
+          </p>
+          <p className="text-white/70 text-sm mt-3 max-w-2xl mx-auto leading-relaxed">
+            Spots are claimed the same way as St. Louis: a Three Stars selection at any UHT event registers directly,
+            and anyone else can <b className="text-[#c88bff]">request an invite</b> - it is free, and we read every single one.
+          </p>
+        </div>
+
+        {/* THE PITCH */}
+        <div className="max-w-xl mx-auto text-center pb-14">
+          <p className="text-white/70 text-base leading-[1.8]">
+            The arena goes dark. The ice glows. Your tape leaves light trails and the puck burns neon across the blue line.
+            One weekend, Madison turns hockey into something nobody has played before - and the only way in is to <b className="text-[#39ff14] font-semibold">earn it</b>.
+          </p>
+        </div>
+
+        {/* HOW YOU GET IN */}
+        <div className="grid sm:grid-cols-3 gap-4 pb-16">
+          {[
+            ['1', 'EARN A STAR', 'Get named one of the Three Stars at any UHT tournament game. Every star earns an invite.', '#00ccff'],
+            ['2', 'GET THE CALL', 'Invitations arrive through the UHT app and email. Family and fans welcome in the stands.', '#a855f7'],
+            ['3', 'GET DRAFTED', 'No team entry needed - we build balanced teams by age and position. Show up and shine.', '#39ff14'],
+          ].map(([n, t, d, c]) => (
+            <div key={t as string} className="lo-card rounded-2xl p-6 transition-all">
+              <div className="flex items-center gap-3 mb-3">
+                <span className={`${rajdhani.className} w-8 h-8 rounded-full flex items-center justify-center text-base font-bold shrink-0`} style={{ color: c as string, border: `1.5px solid ${c}66`, background: `${c}14` }}>{n}</span>
+                <p className={`${rajdhani.className} text-lg font-bold tracking-[0.18em]`} style={{ color: c as string }}>{t}</p>
+              </div>
+              <p className="text-sm text-white/70 leading-relaxed">{d}</p>
+            </div>
+          ))}
+        </div>
+
+        {/* SWAG */}
+        <div className="text-center pb-3">
+          <h2 className={`${rajdhani.className} text-4xl font-bold tracking-[0.12em] lo-glow-purple`}>EVERY PLAYER LEAVES LOADED</h2>
+          <p className="text-white/55 text-sm mt-2">The full St. Louis package - in an all-new Madison design. Included with your invitation.</p>
+        </div>
+        <p className={`${rajdhani.className} text-center text-[#c88bff]/70 text-sm font-semibold tracking-[0.25em] pb-7`}>MADISON-EDITION DESIGNS REVEALED SOON - REGISTERED FAMILIES SEE THEM FIRST</p>
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 pb-16">
+          {SWAG.map((s, i) => (
+            <div key={s.name} className="lo-card rounded-2xl p-5 transition-all" style={{ animation: `loFloat ${5 + (i % 3)}s ease-in-out infinite` }}>
+              <div className="w-11 h-11 rounded-xl flex items-center justify-center mb-3" style={{ background: 'rgba(168,85,247,.12)', border: '1px solid rgba(168,85,247,.3)' }}>
+                <svg className="w-6 h-6 text-[#c88bff]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}><path strokeLinecap="round" strokeLinejoin="round" d={s.icon} /></svg>
+              </div>
+              <p className={`${rajdhani.className} text-lg font-bold tracking-[0.08em] text-white uppercase`}>{s.name}</p>
+              <p className="text-[13px] text-white/60 mt-1 leading-relaxed">{s.desc}</p>
+            </div>
+          ))}
+        </div>
+
+        {/* CLOSER */}
+        <div className="lo-card rounded-3xl p-8 sm:p-10 text-center mb-16" style={{ borderColor: 'rgba(57,255,20,.3)' }}>
+          <h2 className={`${rajdhani.className} text-3xl sm:text-4xl font-bold tracking-[0.08em] lo-glow-green text-white`}>ST. LOUIS SOLD OUT IN 7 DAYS. MADISON IS ON THE CLOCK.</h2>
+          <p className="text-white/70 text-sm mt-3 max-w-xl mx-auto leading-relaxed">
+            No standings grind. No seedings. Just the best moments from every UHT weekend - the kids who lit the lamp,
+            stood on their head, and earned the star - together on glowing ice for one unforgettable night in Wisconsin.
+          </p>
+          <p className="text-white/70 text-sm mt-4 max-w-xl mx-auto leading-relaxed">
+            A code or a waitlist spot does not hold a place - <b className="text-[#ffb84d]">registration does</b>.
+            $550 per player, or a $200 non-refundable deposit locks the spot today.
+          </p>
+          <div className={`${rajdhani.className} mt-7 flex flex-col sm:flex-row items-center justify-center gap-3`}>
+            <button onClick={() => setShowRegister(true)}
+              className="px-9 py-3 rounded-full text-base font-bold tracking-[0.12em] text-[#04091a] shadow-[0_0_30px_rgba(168,85,247,.4)] hover:brightness-110 transition"
+              style={{ background: 'linear-gradient(90deg,#a855f7,#00ccff)' }}>REGISTER NOW</button>
+            <button onClick={() => setShowRequest(true)} className="px-8 py-3 rounded-full text-base font-semibold tracking-[0.12em] border border-white/25 text-white/85 hover:border-[#a855f7] hover:text-white transition">REQUEST AN INVITE</button>
+            <a href="/three-stars" className="px-8 py-3 rounded-full text-base font-semibold tracking-[0.12em] border border-white/25 text-white/85 hover:border-[#00ccff] hover:text-white transition">MEET THE THREE STARS</a>
+          </div>
+        </div>
+
+        <p className="text-center text-[11px] text-white/35 pb-10">Ultimate Hockey Tournaments &middot; Lights Out Invitational &middot; Legacy20 &middot; DeForest (Madison), WI</p>
+      </div>
+
+      {showRegister && <RegisterModal onClose={() => setShowRegister(false)} initialCode={inviteCode} onRequestInstead={() => { setShowRegister(false); setShowRequest(true); }} />}
+      {showRequest && <RequestInviteModal onClose={() => setShowRequest(false)} />}
+      {paidState && (
+        <div className="fixed inset-0 z-[3400] flex items-center justify-center p-4" style={{ background: 'rgba(2,5,14,.9)' }} onClick={() => paidState !== 'verifying' && setPaidState(null)}>
+          <div className="w-full max-w-md rounded-3xl p-8 text-center" style={{ background: '#070d20', border: '1px solid rgba(57,255,20,.45)', boxShadow: '0 0 60px rgba(57,255,20,.2)' }} onClick={(e) => e.stopPropagation()}>
+            {paidState === 'verifying' ? (
+              <>
+                <p className={`${rajdhani.className} text-lg font-bold tracking-[0.2em] text-[#c88bff]`}>CONFIRMING PAYMENT…</p>
+                <p className="text-white/60 text-sm mt-3">One second while we check with Stripe.</p>
+              </>
+            ) : paidState === 'paid' ? (
+              <>
+                <p className={`${rajdhani.className} text-sm font-semibold tracking-[0.35em] text-[#39ff14] lo-glow-green mb-3`}>PAYMENT RECEIVED</p>
+                <p className={`${rajdhani.className} text-3xl font-bold text-white mb-3`}>MADISON, YOU'RE ALMOST IN.</p>
+                <p className="text-white/70 text-sm leading-relaxed mb-6">Registration and payment are locked in. We're verifying the Three Star against the official scoresheets - the final invite confirmation hits your inbox shortly, and the dates land there too the moment they lock.</p>
+                <button onClick={() => setPaidState(null)} className={`${rajdhani.className} px-8 py-3 rounded-full text-base font-bold tracking-[0.12em] bg-gradient-to-r from-[#a855f7] to-[#00ccff] text-[#04091a]`}>LIGHTS OUT</button>
+              </>
+            ) : (
+              <>
+                <p className={`${rajdhani.className} text-lg font-bold tracking-[0.2em] text-[#ff6b6b] mb-3`}>PAYMENT NOT CONFIRMED</p>
+                <p className="text-white/70 text-sm leading-relaxed mb-6">We couldn't confirm the payment. If your card was charged, email us and we'll sort it out right away - otherwise try registering again.</p>
+                <button onClick={() => setPaidState(null)} className={`${rajdhani.className} px-8 py-3 rounded-full text-base font-bold tracking-[0.12em] border border-white/25 text-white`}>CLOSE</button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

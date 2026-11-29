@@ -7,7 +7,7 @@
   sends the "you're in" email to the parent.
 */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 
 const API = 'https://uht.chad-157.workers.dev/api/lights-out';
 
@@ -58,7 +58,12 @@ const STATUS_LABELS: Record<string, string> = {
 };
 
 export default function LightsOutAdminPage() {
-  const [rows, setRows] = useState<any[]>([]);
+  const [allRows, setAllRows] = useState<any[]>([]);
+  // Two cities, one table: every view below runs on the selected city's
+  // rows only (old rows have no location and count as St. Louis)
+  const [loc, setLoc] = useState<'stl' | 'madison'>('stl');
+  const rows = useMemo(() => allRows.filter((r: any) => (r.location || 'stl') === loc), [allRows, loc]);
+  const setRows = setAllRows;
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [filter, setFilter] = useState<'all' | 'registered' | 'incomplete' | 'pending' | 'approved' | 'denied' | 'requests' | 'code_sent' | 'waitlist' | 'refunded'>('all');
@@ -118,6 +123,50 @@ export default function LightsOutAdminPage() {
     setLoaded(true);
   };
   useEffect(() => { load(); }, []);
+
+  // Madison launch: announce the second location to the sold-out waitlist.
+  // The endpoint is idempotent (madison_invite_sent_at per row), sends in
+  // batches, and skips anyone already paid for Madison or unsubscribed.
+  const [inviteMsg, setInviteMsg] = useState('');
+  const [inviteBusy, setInviteBusy] = useState(false);
+  const [inviteRemaining, setInviteRemaining] = useState<number | null>(null);
+  const checkInviteRemaining = async () => {
+    try {
+      const res = await fetch(`${API}/admin/madison-waitlist-invites?dry=1`, { method: 'POST', headers: hdrs() });
+      const j = await res.json();
+      if (j.success) setInviteRemaining(j.data?.remaining ?? null);
+    } catch {}
+  };
+  useEffect(() => { if (loc === 'madison') checkInviteRemaining(); }, [loc]); // eslint-disable-line react-hooks/exhaustive-deps
+  const sendInviteTest = async () => {
+    const to = testEmail.trim();
+    if (!to.includes('@')) { setInviteMsg('Enter the email to send the test to (box above the table).'); return; }
+    setInviteBusy(true); setInviteMsg('');
+    try {
+      const res = await fetch(`${API}/admin/madison-waitlist-invites?test=${encodeURIComponent(to)}`, { method: 'POST', headers: hdrs() });
+      const j = await res.json();
+      setInviteMsg(j.success ? `Test sent to ${to} (sample family: ${j.data?.sampled}). Check the inbox, click the button.` : (j.error || 'Test failed.'));
+    } catch { setInviteMsg('Test failed - try again.'); }
+    setInviteBusy(false);
+  };
+  const sendInviteBlast = async () => {
+    const n = inviteRemaining ?? 0;
+    if (!window.confirm(`Email the Madison announcement to ${n} waitlist famil${n === 1 ? 'y' : 'ies'}? Sends in batches; nobody is ever emailed twice.`)) return;
+    setInviteBusy(true);
+    let total = 0;
+    try {
+      for (let i = 0; i < 12; i++) {
+        const res = await fetch(`${API}/admin/madison-waitlist-invites`, { method: 'POST', headers: hdrs() });
+        const j = await res.json();
+        if (!j.success) { setInviteMsg(j.error || 'Send failed partway - click again to continue, nobody gets a repeat.'); break; }
+        total += j.data?.sent || 0;
+        setInviteMsg(`Sent ${total} so far - ${j.data?.remaining} to go...`);
+        setInviteRemaining(j.data?.remaining ?? 0);
+        if ((j.data?.remaining ?? 0) === 0) { setInviteMsg(`Done - the Madison announcement went to ${total} waitlist families.`); break; }
+      }
+    } catch { setInviteMsg('Send hit an error - click again to continue, nobody gets a repeat.'); }
+    setInviteBusy(false);
+  };
 
   // Fix misspelled names / wrong info straight on the registration row.
   // Saves only the fields, never touches status, payment, or codes.
@@ -312,10 +361,25 @@ export default function LightsOutAdminPage() {
 
   return (
     <div className="max-w-5xl mx-auto px-6 py-6">
-      <h1 className="text-2xl font-bold text-[#1d1d1f]">Lights Out Invitational</h1>
-      <p className="text-sm text-[#6e6e73] mt-1 mb-4">
-        Sold out in 7 days. Registrations, team building, swag, jerseys and the schedule all live here.
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-[#1d1d1f]">Lights Out Invitational</h1>
+          <p className="text-sm text-[#6e6e73] mt-1 mb-4">
+            {loc === 'stl'
+              ? 'St. Louis - sold out in 7 days. Registrations, team building, swag, jerseys and the schedule all live here.'
+              : 'Madison - the second location (Legacy20, DeForest). Registrations, requests and codes for Madison live here.'}
+          </p>
+        </div>
+        {/* City switcher - every tab below shows only the selected city */}
+        <div className="flex rounded-xl border border-[#e8e8ed] overflow-hidden text-sm font-bold self-start">
+          {([['stl', 'St. Louis'], ['madison', 'Madison']] as const).map(([k, label]) => (
+            <button key={k} onClick={() => { setLoc(k); setDivFilter(null); setFilter('all'); }}
+              className={`px-5 py-2.5 transition ${loc === k ? 'bg-[#003e79] text-white' : 'bg-white text-[#003e79] hover:bg-[#f0f7ff]'}`}>
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
 
       {/* Platform menu - one bar across the top, each section is a tab */}
       <div className="flex flex-wrap gap-1 mb-6 border-b border-[#e8e8ed]">
@@ -328,6 +392,30 @@ export default function LightsOutAdminPage() {
           </button>
         ))}
       </div>
+
+      {/* Madison launch panel: the one-time announcement to the sold-out
+          waitlist. Lives on the Madison city only; disappears once sent. */}
+      {loc === 'madison' && tab === 'registrations' && loaded && (inviteRemaining === null || inviteRemaining > 0) && (
+        <div className="bg-[#f0f7ff] border border-[#bfe0f5] rounded-2xl px-5 py-4 mb-5">
+          <p className="text-sm font-bold text-[#003e79]">Invite the waitlist to Madison</p>
+          <p className="text-xs text-[#6e6e73] mt-1 mb-3">
+            {inviteRemaining === null ? 'Checking who is still waiting...' : `${inviteRemaining} waitlist families have not been told about Madison yet.`} They were promised first crack at the second location - this email keeps that promise, with the register link. Families who already paid for Madison or unsubscribed are skipped automatically.
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <input value={testEmail} onChange={e => setTestEmail(e.target.value)} placeholder="you@email.com"
+              className="border border-[#d2d2d7] rounded-lg px-3 py-2 text-sm w-56" />
+            <button onClick={sendInviteTest} disabled={inviteBusy}
+              className="px-4 py-2 rounded-lg text-sm font-bold border border-[#003e79] text-[#003e79] hover:bg-white disabled:opacity-50">
+              Send me a test
+            </button>
+            <button onClick={sendInviteBlast} disabled={inviteBusy || !inviteRemaining}
+              className="px-4 py-2 rounded-lg text-sm font-bold bg-[#003e79] text-white hover:bg-[#00305e] disabled:opacity-50">
+              {inviteBusy ? 'Sending...' : `Invite all ${inviteRemaining ?? ''} waitlist families`}
+            </button>
+          </div>
+          {inviteMsg && <p className="text-xs font-semibold text-[#003e79] mt-2">{inviteMsg}</p>}
+        </div>
+      )}
 
       {/* Money strip + division rollup. Collected sums every paid Lights Out
           registration; Still Owed is what the deposit families have left on
