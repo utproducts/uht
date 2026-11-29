@@ -599,18 +599,16 @@ registrationRoutes.get('/game-checkins/:gameId/:teamId/roster', authMiddleware, 
   if (!(await canActOnTeam(db, user, teamId))) {
     return c.json({ success: false, error: 'Only that team\'s coach or manager can open this roster' }, 403);
   }
-  // Seed lineups from the active roster (idempotent)
-  const players = await db.prepare(`
-    SELECT p.id, p.jersey_number, p.position FROM team_players tp
+  // Seed lineups from the active roster (idempotent). One statement, not a
+  // per-player loop: a loop that dies partway leaves a partial lineup that
+  // reads as a short bench at check-in
+  await db.prepare(`
+    INSERT OR IGNORE INTO game_lineups (id, game_id, team_id, player_id, jersey_number, position, is_starter)
+    SELECT lower(hex(randomblob(16))), ?1, ?2, p.id, COALESCE(NULLIF(p.jersey_number, ''), '0'), COALESCE(NULLIF(p.position, ''), 'F'), 1
+    FROM team_players tp
     JOIN players p ON p.id = tp.player_id
-    WHERE tp.team_id = ? AND tp.status = 'active'
-  `).bind(teamId).all<any>();
-  for (const pl of (players.results || []) as any[]) {
-    await db.prepare(`
-      INSERT OR IGNORE INTO game_lineups (id, game_id, team_id, player_id, jersey_number, position, is_starter)
-      VALUES (?, ?, ?, ?, ?, ?, 1)
-    `).bind(crypto.randomUUID().replace(/-/g, ''), gameId, teamId, pl.id, pl.jersey_number || '0', pl.position || 'F').run().catch(() => {});
-  }
+    WHERE tp.team_id = ?2 AND tp.status = 'active'
+  `).bind(gameId, teamId).run().catch(() => {});
   const rows = await db.prepare(`
     SELECT gl.id as lineup_id, gl.jersey_number, gl.position, COALESCE(gl.status, 'playing') as status,
       COALESCE(gl.is_starting_goalie, 0) as is_starting_goalie,

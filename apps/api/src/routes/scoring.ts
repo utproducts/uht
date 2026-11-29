@@ -1869,26 +1869,19 @@ scoringRoutes.post('/games/:gameId/lineups/load', async (c) => {
   const game = await db.prepare('SELECT home_team_id, away_team_id FROM games WHERE id = ?').bind(gameId).first<any>();
   if (!game) return c.json({ success: false, error: 'Game not found' }, 404);
 
+  // One statement per team, not a per-player loop: a loop that dies partway
+  // leaves a partial lineup that reads as a short bench at the console
   let loaded = 0;
   for (const teamId of [game.home_team_id, game.away_team_id]) {
     if (!teamId) continue;
-    const players = await db.prepare(`
-      SELECT p.id, p.jersey_number, p.position
+    const res = await db.prepare(`
+      INSERT OR IGNORE INTO game_lineups (id, game_id, team_id, player_id, jersey_number, position, is_starter)
+      SELECT lower(hex(randomblob(16))), ?1, ?2, p.id, COALESCE(NULLIF(p.jersey_number, ''), '0'), COALESCE(NULLIF(p.position, ''), 'F'), 1
       FROM team_players tp
       JOIN players p ON p.id = tp.player_id
-      WHERE tp.team_id = ? AND tp.status = 'active'
-    `).bind(teamId).all();
-
-    for (const player of (players.results || []) as any[]) {
-      const id = crypto.randomUUID().replace(/-/g, '');
-      try {
-        await db.prepare(`
-          INSERT OR IGNORE INTO game_lineups (id, game_id, team_id, player_id, jersey_number, position, is_starter)
-          VALUES (?, ?, ?, ?, ?, ?, 1)
-        `).bind(id, gameId, teamId, player.id, player.jersey_number || '0', player.position || 'F').run();
-        loaded++;
-      } catch { /* skip duplicates */ }
-    }
+      WHERE tp.team_id = ?2 AND tp.status = 'active'
+    `).bind(gameId, teamId).run().catch(() => null);
+    loaded += res?.meta?.changes || 0;
   }
 
   return c.json({ success: true, data: { loaded } });
