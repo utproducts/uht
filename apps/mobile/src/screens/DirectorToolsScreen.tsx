@@ -594,7 +594,10 @@ export function DirectorLockerRoomsScreen({ navigation, route }: any) {
   const activeRink = selRink && rinks.some(r => r[0] === selRink) ? selRink : (rinks[0]?.[0] ?? null);
   const rinkGames = games.filter(g => g.venue_id === activeVenue && g.rink_id === activeRink);
   const days = Array.from(new Set(rinkGames.map(g => String(g.start_time || '').slice(0, 10)).filter(Boolean))).sort();
-  const today = new Date().toISOString().slice(0, 10);
+  // Device-local date, NOT toISOString (UTC): after 6-7 PM US time the UTC
+  // date is tomorrow, which made the day tab skip ahead and "lose" tonight's games
+  const nowD = new Date();
+  const today = `${nowD.getFullYear()}-${String(nowD.getMonth() + 1).padStart(2, '0')}-${String(nowD.getDate()).padStart(2, '0')}`;
   const activeDay = selDay && days.includes(selDay) ? selDay : (days.includes(today) ? today : days[0] || null);
   const dayGames = rinkGames.filter(g => String(g.start_time || '').slice(0, 10) === activeDay)
     .sort((a, b) => String(a.start_time).localeCompare(String(b.start_time)));

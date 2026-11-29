@@ -712,7 +712,8 @@ export async function runLockerMissingSweep(db: any) {
     const nowLocal = eventLocalNow(ev.timezone);
     const windowEnd = eventLocalNow(ev.timezone, 120);
     const games = (await db.prepare(`
-      SELECT g.id, g.game_number, g.start_time, vr.name as rink_name, v.name as venue_name,
+      SELECT g.id, g.game_number, g.start_time, g.venue_id, g.rink_id,
+        vr.name as rink_name, v.name as venue_name,
         g.home_locker_room, g.away_locker_room
       FROM games g
       LEFT JOIN venue_rinks vr ON vr.id = g.rink_id
@@ -735,7 +736,12 @@ export async function runLockerMissingSweep(db: any) {
       const where = [g.venue_name, g.rink_name].filter(Boolean).join(' - ');
       const title = '🚨 Locker rooms not assigned';
       const body = `Game${g.game_number ? ` #${g.game_number}` : ''} at ${fmt12(String(g.start_time))}${where ? ` (${where})` : ''} starts in under 2 hours without locker rooms. Open Locker Rooms in director tools to assign.`;
-      const pushData = { type: 'locker_missing', event_id: ev.id, game_id: g.id };
+      // venue/rink/start_time let the app's Locker Rooms screen jump straight
+      // to the flagged game when the director taps the alarm
+      const pushData = {
+        type: 'locker_missing', event_id: ev.id, game_id: g.id,
+        venue_id: g.venue_id || null, rink_id: g.rink_id || null, start_time: g.start_time || null,
+      };
       const sent = await sendExpoPushNotifications(tokens, title, body, pushData);
       await logNotification(db, { type: 'locker_missing', title, body, audience: 'staff', target_id: ev.id, sent_count: sent, sent_by: 'system', metadata: JSON.stringify({ game_id: g.id }) });
       await createUserNotifications(db, userIds, title, body, 'locker_missing', pushData);

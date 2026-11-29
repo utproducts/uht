@@ -123,6 +123,12 @@ export default function NotificationsInboxScreen({ navigation }: { navigation: a
         params: { screen: 'Home', params: { screen: 'EventDetail', params: { eventId: data.event_id, initialTab: 'my_schedule' } } },
       }));
     }
+    if (item.type === 'locker_missing' && data?.event_id) {
+      return () => navigation.dispatch(CommonActions.navigate({
+        name: 'Main',
+        params: { screen: 'Home', params: { screen: 'DirectorLockerRooms', params: { alert: data } } },
+      }));
+    }
     if (data?.event_id) {
       return () => navigation.dispatch(CommonActions.navigate({
         name: 'Main',

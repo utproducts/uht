@@ -281,6 +281,13 @@ export default function AppNavigator() {
           screen: 'Home',
           params: { screen: 'EventDetail', params: { eventId: data.event_id, initialTab: 'my_schedule' } },
         });
+      } else if (data?.type === 'locker_missing' && data?.event_id) {
+        // The "locker rooms not assigned" alarm takes directors straight to the
+        // assignment tool, on the flagged game's venue/rink/day
+        (navigationRef.current as any)?.navigate('Main', {
+          screen: 'Home',
+          params: { screen: 'DirectorLockerRooms', params: { alert: data } },
+        });
       } else if (data?.event_id) {
         // Any other push that names an event (event_update, division_update, ...)
         (navigationRef.current as any)?.navigate('Main', {
