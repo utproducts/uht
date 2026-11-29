@@ -54,14 +54,14 @@ export default function LightsOutHubPage() {
         {/* HERO */}
         <div className="text-center pt-14 pb-12">
           <img
-            src="/lights-out-logo.png"
-            alt="UHT Lights Out Invitational"
-            className="w-[220px] sm:w-[280px] max-w-full mx-auto mb-8"
-            style={{ filter: 'drop-shadow(0 0 28px rgba(0,204,255,.35)) drop-shadow(0 0 60px rgba(57,255,20,.18))', animation: 'loFloat 7s ease-in-out infinite' }}
+            src="/lights-out-series-logo.png"
+            alt="UHT Lights Out Series"
+            className="w-[280px] sm:w-[360px] max-w-full mx-auto mb-8"
+            style={{ filter: 'drop-shadow(0 0 28px rgba(57,255,20,.3)) drop-shadow(0 0 60px rgba(0,204,255,.18))', animation: 'loFloat 7s ease-in-out infinite' }}
           />
           <p className={`${rajdhani.className} text-sm font-semibold tracking-[0.5em] text-[#7fd8ff]/70 mb-3`}>UHT PRESENTS</p>
           <h1 className={`${oswald.className} text-5xl sm:text-6xl lg:text-7xl font-bold uppercase tracking-tight leading-[0.95] text-white`}>
-            <span className="bg-gradient-to-r from-[#39ff14] via-[#8aff5e] to-[#d9ffc4] bg-clip-text text-transparent">LIGHTS OUT</span> INVITATIONAL
+            <span className="bg-gradient-to-r from-[#39ff14] via-[#8aff5e] to-[#d9ffc4] bg-clip-text text-transparent">LIGHTS OUT</span> SERIES
           </h1>
           <p className={`${rajdhani.className} mt-5 text-2xl sm:text-3xl font-bold tracking-[0.18em] text-white lo-glow`}>ONE WEEKEND. TWO CITIES.</p>
           <p className="mt-4 text-lg text-white/60 leading-relaxed max-w-2xl mx-auto">
@@ -152,7 +152,7 @@ export default function LightsOutHubPage() {
           <a href="/events" className="px-8 py-3 rounded-full text-base font-semibold tracking-[0.12em] border border-white/25 text-white/85 hover:border-[#00ccff] hover:text-white transition">SEE UPCOMING UHT EVENTS</a>
         </div>
 
-        <p className="text-center text-[11px] text-white/35 pb-10">Ultimate Hockey Tournaments &middot; Lights Out Invitational &middot; St. Louis &middot; Madison</p>
+        <p className="text-center text-[11px] text-white/35 pb-10">Ultimate Hockey Tournaments &middot; Lights Out Series &middot; St. Louis &middot; Madison</p>
       </div>
     </div>
   );
