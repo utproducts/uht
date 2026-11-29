@@ -79,6 +79,8 @@ export default function LightsOutHubPage() {
               <span className="w-2 h-2 rounded-full bg-[#39ff14]" />
               <span className={`${rajdhani.className} text-[13px] font-bold tracking-[0.3em] pl-[0.3em] text-[#39ff14]`}>NEW - REGISTRATION OPEN</span>
             </div>
+            <img src="/lights-out-madison-logo.jpg" alt="Lights Out Invitational Madison logo" loading="lazy"
+              className="w-full h-52 object-cover rounded-2xl mb-6" style={{ border: '1px solid rgba(57,255,20,.3)' }} />
             <h2 className={`${oswald.className} text-5xl sm:text-6xl font-bold uppercase tracking-tight leading-[0.95] mb-2`}>
               <span className="bg-gradient-to-r from-[#a855f7] via-[#c88bff] to-[#ecd9ff] bg-clip-text text-transparent">MADISON</span>
             </h2>
@@ -101,6 +103,10 @@ export default function LightsOutHubPage() {
             <div className="inline-flex items-center gap-2.5 px-4 py-1.5 rounded-full self-start mb-6" style={{ background: 'rgba(255,184,77,.1)', border: '1px solid rgba(255,184,77,.55)' }}>
               <span className="w-2 h-2 rounded-full bg-[#ffb84d]" />
               <span className={`${rajdhani.className} text-[13px] font-bold tracking-[0.3em] pl-[0.3em] text-[#ffb84d]`}>SOLD OUT IN 7 DAYS</span>
+            </div>
+            <div className="w-full h-52 flex items-center justify-center rounded-2xl mb-6" style={{ border: '1px solid rgba(255,184,77,.25)', background: 'rgba(4,9,26,.45)' }}>
+              <img src="/lights-out-logo.png" alt="Lights Out Invitational St. Louis logo" loading="lazy"
+                className="h-44 object-contain" style={{ filter: 'drop-shadow(0 0 22px rgba(0,204,255,.35))' }} />
             </div>
             <h2 className={`${oswald.className} text-5xl sm:text-6xl font-bold uppercase tracking-tight leading-[0.95] mb-2`}>
               <span className="bg-gradient-to-r from-[#39ff14] via-[#8aff5e] to-[#d9ffc4] bg-clip-text text-transparent">ST. LOUIS</span>

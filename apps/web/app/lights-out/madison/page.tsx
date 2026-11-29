@@ -433,10 +433,10 @@ export default function LightsOutMadisonPage() {
 
           <div className="order-1 lg:order-2 flex justify-center">
             <img
-              src="/lights-out-logo.png"
-              alt="UHT Lights Out Invitational Madison"
-              className="w-[280px] sm:w-[360px] lg:w-[470px] max-w-full"
-              style={{ filter: 'drop-shadow(0 0 28px rgba(168,85,247,.4)) drop-shadow(0 0 60px rgba(0,204,255,.2))', animation: 'loFloat 7s ease-in-out infinite' }}
+              src="/lights-out-madison-logo.jpg"
+              alt="UHT Lights Out Invitational Madison - capitol skyline shield logo"
+              className="w-[320px] sm:w-[420px] lg:w-[520px] max-w-full rounded-3xl"
+              style={{ border: '1px solid rgba(57,255,20,.4)', boxShadow: '0 0 60px rgba(57,255,20,.28), 0 0 130px rgba(168,85,247,.16)', animation: 'loFloat 7s ease-in-out infinite' }}
             />
           </div>
         </div>
