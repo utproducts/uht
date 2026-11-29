@@ -63,7 +63,7 @@ export default function LightsOutHubPage() {
           <h1 className={`${oswald.className} text-5xl sm:text-6xl lg:text-7xl font-bold uppercase tracking-tight leading-[0.95] text-white`}>
             <span className="bg-gradient-to-r from-[#39ff14] via-[#8aff5e] to-[#d9ffc4] bg-clip-text text-transparent">LIGHTS OUT</span> INVITATIONAL
           </h1>
-          <p className={`${rajdhani.className} mt-5 text-2xl sm:text-3xl font-bold tracking-[0.18em] text-white lo-glow`}>ONE NIGHT. TWO CITIES.</p>
+          <p className={`${rajdhani.className} mt-5 text-2xl sm:text-3xl font-bold tracking-[0.18em] text-white lo-glow`}>ONE WEEKEND. TWO CITIES.</p>
           <p className="mt-4 text-lg text-white/60 leading-relaxed max-w-2xl mx-auto">
             The arena goes dark. The ice glows. St. Louis sold out in 7 days - so we went and got a second rink.
             Pick your city below.

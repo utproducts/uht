@@ -402,7 +402,7 @@ export default function LightsOutPage() {
           <h2 className={`${rajdhani.className} text-3xl sm:text-4xl font-bold tracking-[0.08em] lo-glow-green text-white`}>THE MOST FUN YOU WILL HAVE IN HOCKEY THIS YEAR.</h2>
           <p className="text-white/70 text-sm mt-3 max-w-xl mx-auto leading-relaxed">
             No standings grind. No seedings. Just the best moments from every UHT weekend - the kids who lit the lamp,
-            stood on their head, and earned the star - together on glowing ice for one unforgettable night.
+            stood on their head, and earned the star - together on glowing ice for one unforgettable weekend.
           </p>
           <p className="text-white/70 text-sm mt-4 max-w-xl mx-auto leading-relaxed">
             This one <b className="text-[#ffb84d]">sold out in 7 days</b> - but a <b className="text-[#7fd8ff]">second location</b> could be announced in the next 2 weeks,

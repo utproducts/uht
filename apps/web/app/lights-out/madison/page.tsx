@@ -413,7 +413,7 @@ export default function LightsOutMadisonPage() {
             <p className={`${rajdhani.className} mt-5 text-2xl sm:text-3xl font-bold tracking-[0.14em] text-[#39ff14] lo-glow-green`}>THE SECOND LOCATION IS OFFICIAL</p>
             <p className="mt-4 text-lg sm:text-xl text-white/60 leading-relaxed max-w-xl mx-auto lg:mx-0">
               St. Louis sold out in 7 days. So we found a second rink and turned the lights off there too.
-              The arena goes dark, the ice glows - and this time, Wisconsin gets the night.
+              The arena goes dark, the ice glows - and this time, Wisconsin gets the weekend.
             </p>
             <p className={`${rajdhani.className} mt-3 text-[#c88bff]/80 text-base font-medium tracking-[0.3em]`}>LEGACY20 &middot; DEFOREST (MADISON), WI &middot; <span className="text-[#39ff14]">DATES ANNOUNCED SOON</span></p>
 
@@ -503,7 +503,7 @@ export default function LightsOutMadisonPage() {
           <h2 className={`${rajdhani.className} text-3xl sm:text-4xl font-bold tracking-[0.08em] lo-glow-green text-white`}>ST. LOUIS SOLD OUT IN 7 DAYS. MADISON IS ON THE CLOCK.</h2>
           <p className="text-white/70 text-sm mt-3 max-w-xl mx-auto leading-relaxed">
             No standings grind. No seedings. Just the best moments from every UHT weekend - the kids who lit the lamp,
-            stood on their head, and earned the star - together on glowing ice for one unforgettable night in Wisconsin.
+            stood on their head, and earned the star - together on glowing ice for one unforgettable weekend in Wisconsin.
           </p>
           <p className="text-white/70 text-sm mt-4 max-w-xl mx-auto leading-relaxed">
             A code or a waitlist spot does not hold a place - <b className="text-[#ffb84d]">registration does</b>.
