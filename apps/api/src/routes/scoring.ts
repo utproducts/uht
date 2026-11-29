@@ -872,22 +872,32 @@ export function applyDelayCascade(gamesList: any[]) {
 
     // Delay inherited from earlier games on this rink (excludes this game's own delay)
     const inherited = rinkDelays[rinkKey] || 0;
+    const own = g.delay_minutes > 0 ? g.delay_minutes : 0;
 
-    // If this game itself is delayed, the rink now runs at least that late
-    if (g.delay_minutes > 0) {
-      rinkDelays[rinkKey] = Math.max(inherited, g.delay_minutes);
-    }
-
-    // If a game on this rink is final or in_progress, it's caught up — reduce cascaded delay
-    if (g.status === 'final' || g.status === 'in_progress') {
-      // Once a game is actively playing or done, we assume the rink is back on track
-      // unless this specific game has its own delay
-      if (!g.delay_minutes || g.delay_minutes === 0) {
+    let effectiveDelay: number;
+    let reportedCascade: number;
+    if (own > 0) {
+      // A delay set directly on a game is authoritative for the rink from this
+      // point on: it can REDUCE the running delay, not only raise it. (A rink
+      // that catches up from 30 to 10 must show 10 — max() kept it at 30.)
+      rinkDelays[rinkKey] = own;
+      effectiveDelay = own;
+      // Report 0 so clients that take max(own, cascaded) show the director's number
+      reportedCascade = 0;
+    } else if (g.delay_status === 'on_time') {
+      // Explicitly marked on time: clears the cascade for this and later games
+      rinkDelays[rinkKey] = 0;
+      effectiveDelay = 0;
+      reportedCascade = 0;
+    } else {
+      effectiveDelay = inherited;
+      reportedCascade = inherited;
+      // A game that starts or finishes without its own delay means the rink caught up
+      if (g.status === 'final' || g.status === 'in_progress') {
         rinkDelays[rinkKey] = 0;
       }
     }
 
-    const effectiveDelay = Math.max(inherited, g.delay_minutes || 0);
     let adjustedStartTime = g.start_time;
     if (effectiveDelay > 0 && (g.status === 'scheduled' || g.status === 'warmup')) {
       const original = new Date(g.start_time);
@@ -897,7 +907,7 @@ export function applyDelayCascade(gamesList: any[]) {
 
     return {
       ...g,
-      cascaded_delay_minutes: inherited,
+      cascaded_delay_minutes: reportedCascade,
       adjusted_start_time: adjustedStartTime,
     };
   });
