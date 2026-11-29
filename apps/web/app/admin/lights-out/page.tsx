@@ -114,15 +114,26 @@ export default function LightsOutAdminPage() {
     setSizesBusy(false);
   };
 
-  const load = async () => {
+  // A single dropped request (rink wifi, worker hiccup) used to render the
+  // whole page as zeros with no way back but a manual refresh. Retry three
+  // times behind the spinner, and if all fail show a Retry button instead
+  // of an empty page
+  const [loadError, setLoadError] = useState(false);
+  const load = async (attempt = 0) => {
+    if (attempt === 0) setLoadError(false);
     try {
       const res = await fetch(`${API}/admin/requests`, { headers: hdrs() });
       const j = await res.json();
-      if (j.success) setRows(j.data || []);
-    } catch {}
-    setLoaded(true);
+      if (!j.success) throw new Error(j.error || 'load failed');
+      setRows(j.data || []);
+      setLoaded(true);
+    } catch {
+      if (attempt < 3) { setTimeout(() => load(attempt + 1), 700 * Math.pow(2, attempt)); return; }
+      setLoadError(true);
+      setLoaded(true);
+    }
   };
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Madison launch: announce the second location to the sold-out waitlist.
   // The endpoint is idempotent (madison_invite_sent_at per row), sends in
@@ -737,6 +748,11 @@ export default function LightsOutAdminPage() {
 
       {!loaded ? (
         <div className="flex justify-center py-12"><div className="animate-spin rounded-full h-10 w-10 border-b-2 border-[#003e79]" /></div>
+      ) : loadError ? (
+        <div className="bg-white rounded-2xl shadow-sm border border-[#e8e8ed] p-10 text-center">
+          <p className="text-sm text-[#86868b] mb-4">Could not reach the server - the registrations are safe, they just did not load.</p>
+          <button onClick={() => { setLoaded(false); load(); }} className="px-5 py-2.5 rounded-xl bg-[#003e79] text-white text-sm font-semibold hover:bg-[#00325f]">Try again</button>
+        </div>
       ) : visible.length === 0 ? (
         <div className="bg-white rounded-2xl shadow-sm border border-[#e8e8ed] p-10 text-center text-sm text-[#86868b]">
           {rows.length === 0 ? 'No invite requests yet.' : divFilter ? `No ${divFilter} players with that status.` : 'Nothing with that status.'}

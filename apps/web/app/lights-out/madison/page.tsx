@@ -393,7 +393,8 @@ export default function LightsOutMadisonPage() {
       </div>
 
       <div className="relative max-w-5xl mx-auto px-5">
-        <div className="pt-6"><a href="/lights-out/" className="text-[#c88bff]/70 hover:text-[#c88bff] text-sm tracking-[0.2em] font-semibold transition">&larr; ALL LIGHTS OUT EVENTS</a></div>
+        {/* Back-link returns when the Series hub replaces the sold-out STL page at /lights-out/:
+        <div className="pt-6"><a href="/lights-out/" className="text-[#c88bff]/70 hover:text-[#c88bff] text-sm tracking-[0.2em] font-semibold transition">&larr; ALL LIGHTS OUT EVENTS</a></div> */}
 
         {/* HERO */}
         <div className="grid lg:grid-cols-[1.05fr_0.95fr] items-center gap-10 lg:gap-6 pt-8 pb-16 min-h-[72vh]">
