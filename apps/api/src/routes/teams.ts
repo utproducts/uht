@@ -1310,14 +1310,25 @@ teamRoutes.get('/my-teams', authMiddleware, async (c) => {
     ORDER BY t.age_group ASC, t.name ASC
   `).bind(user.id, user.id, user.id, user.id, user.id, user.id).all();
 
-  // Enrich each team with its registered events (from both tables)
+  // Enrich each team with its registered events (from both tables).
+  // These two queries are load-bearing: swallowing their failure renders a
+  // manager's team with ZERO tournaments, which reads as lost data (that is
+  // exactly what users saw during the 11/30 D1 overload). Retry once, and if
+  // a registration query still fails, fail the whole request so the app
+  // treats it as a load error instead of an empty account.
+  const retryOnce = async <T>(fn: () => Promise<T>): Promise<T> => {
+    try { return await fn(); } catch {
+      await new Promise(res => setTimeout(res, 400));
+      return await fn();
+    }
+  };
   const teams = result.results || [];
   for (const team of teams) {
     const teamEvents: any[] = [];
 
     // From normalized registrations table (by team_id)
-    try {
-      const normRegs = await db.prepare(`
+    {
+      const normRegs = await retryOnce(() => db.prepare(`
         SELECT r.id as reg_id, r.status, r.payment_status, e.id as event_id, e.name as event_name,
           e.slug, e.city, e.state, e.start_date, e.end_date, e.logo_url,
           r.hotel_assigned,
@@ -1330,15 +1341,15 @@ teamRoutes.get('/my-teams', authMiddleware, async (c) => {
         LEFT JOIN event_hotels eh ON eh.id = r.hotel_assigned
         WHERE r.team_id = ? AND r.status NOT IN ('withdrawn','denied','rejected')
         ORDER BY e.start_date ASC
-      `).bind((team as any).id).all();
+      `).bind((team as any).id).all());
       for (const r of (normRegs.results || [])) {
         teamEvents.push(r);
       }
-    } catch {}
+    }
 
     // From event_registrations table (by team_name match)
-    try {
-      const legacyRegs = await db.prepare(`
+    {
+      const legacyRegs = await retryOnce(() => db.prepare(`
         SELECT er.id as reg_id, er.status, er.payment_status, e.id as event_id, e.name as event_name,
           e.slug, e.city, e.state, e.start_date, e.end_date, e.logo_url,
           er.hotel_assigned,
@@ -1351,7 +1362,7 @@ teamRoutes.get('/my-teams', authMiddleware, async (c) => {
         LEFT JOIN event_hotels eh ON eh.id = er.hotel_assigned
         WHERE (er.team_id = ? OR er.team_name = ?) AND er.status NOT IN ('withdrawn','denied','rejected')
         ORDER BY e.start_date ASC
-      `).bind((team as any).id, (team as any).name).all();
+      `).bind((team as any).id, (team as any).name).all());
       // Deduplicate by event_id
       const existingEventIds = new Set(teamEvents.map((te: any) => te.event_id));
       for (const r of (legacyRegs.results || [])) {
@@ -1359,7 +1370,7 @@ teamRoutes.get('/my-teams', authMiddleware, async (c) => {
           teamEvents.push(r);
         }
       }
-    } catch {}
+    }
 
     (team as any).registered_events = teamEvents;
 
