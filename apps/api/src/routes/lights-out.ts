@@ -85,13 +85,13 @@ lightsOutRoutes.get('/events', async (c) => {
 // start a checkout. Balance payments for existing deposits still work
 // (GET /balance/:id is untouched). Flip to false to reopen checkout - e.g.
 // when the second location is announced.
-const SOLD_OUT = true; // St. Louis only - Madison is open (see LOCATIONS)
+const SOLD_OUT = true; // St. Louis only - Chicago is open (see LOCATIONS)
 
-// TWO LOCATIONS (Nov 2026): St. Louis sold out in 7 days; Madison is the
+// TWO LOCATIONS (Nov 2026): St. Louis sold out in 7 days; Chicago is the
 // second location. One table holds both - rows carry location ('stl' or
-// 'madison', old rows default to stl). Each location has its own landing
+// 'chicago', old rows default to stl). Each location has its own landing
 // page, sold-out flag, and goalie caps; prices and rules are identical.
-type LocKey = 'stl' | 'madison';
+type LocKey = 'stl' | 'chicago';
 const LOCATIONS: Record<LocKey, {
   key: LocKey; label: string; page: string; soldOut: boolean;
   whenWhere: string;      // email phrase: "June 11-13, 2027 in St. Louis"
@@ -105,15 +105,15 @@ const LOCATIONS: Record<LocKey, {
     stripeCity: 'St. Louis, MO',
     productSuffix: '',
   },
-  madison: {
-    key: 'madison', label: 'Madison', soldOut: false,
-    page: 'https://ultimatetournaments.com/lights-out/madison/',
-    whenWhere: 'at Legacy20 in DeForest (Madison), WI - dates announced soon',
-    stripeCity: 'Madison, WI',
-    productSuffix: ' - Madison',
+  chicago: {
+    key: 'chicago', label: 'Chicago', soldOut: false,
+    page: 'https://ultimatetournaments.com/lights-out/chicago/',
+    whenWhere: 'in Rosemont (Chicago), IL - rink and dates announced soon',
+    stripeCity: 'Chicago, IL',
+    productSuffix: ' - Chicago',
   },
 };
-const locOf = (v?: string | null): typeof LOCATIONS[LocKey] => (v === 'madison' ? LOCATIONS.madison : LOCATIONS.stl);
+const locOf = (v?: string | null): typeof LOCATIONS[LocKey] => (v === 'chicago' ? LOCATIONS.chicago : LOCATIONS.stl);
 
 const GOALIE_CAPS: { div: string; min: number; max: number; cap: number }[] = [
   { div: 'Mite', min: 2018, max: 2023, cap: 6 },
@@ -144,7 +144,7 @@ const registerSchema = z.object({
   email: z.string().email(),
   phone: z.string().max(30).optional(),
   payType: z.enum(['full', 'deposit']).default('full'),
-  location: z.enum(['stl', 'madison']).optional(),
+  location: z.enum(['stl', 'chicago']).optional(),
 }).refine(b => b.starEventId || b.inviteCode, { message: 'Pick the event where the star was earned, or enter your invite code.' });
 
 // Invite requests from players WITHOUT a Three Stars selection — stored for
@@ -158,7 +158,7 @@ const inviteRequestSchema = z.object({
   email: z.string().email(),
   phone: z.string().max(30).optional(),
   reason: z.string().max(2500).optional(),
-  location: z.enum(['stl', 'madison']).optional(),
+  location: z.enum(['stl', 'chicago']).optional(),
 });
 
 lightsOutRoutes.post('/request-invite', zValidator('json', inviteRequestSchema), async (c) => {
@@ -182,7 +182,7 @@ lightsOutRoutes.post('/request-invite', zValidator('json', inviteRequestSchema),
       <p style="margin:0 0 14px;">Here is how it works: Three Stars winners get the first spots, and as the roster comes together we go straight to the request list to fill it out. We will email you either way, so you will never be left guessing.</p>
       <p style="margin:0 0 0;">And of course, a Three Stars selection at any UHT event this season is an automatic invite - so keep ${b.playerName.trim().split(' ')[0]} skating.</p>
     `));
-  await sendEmail(c.env, 'johnny@ultimatetournaments.com', `Lights Out ${loc.key === 'madison' ? 'MADISON ' : ''}INVITE REQUEST: ${b.playerName.trim()} (${b.teamName.trim()})`,
+  await sendEmail(c.env, 'johnny@ultimatetournaments.com', `Lights Out ${loc.key === 'chicago' ? 'CHICAGO ' : ''}INVITE REQUEST: ${b.playerName.trim()} (${b.teamName.trim()})`,
     emailShell(`
       <p style="margin:0 0 6px;">Player: <b>${b.playerName.trim()}</b> (${b.birthYear || 'birth year n/a'}, ${b.position || 'position n/a'})</p>
       <p style="margin:0 0 6px;">Team: ${b.teamName.trim()}</p>
@@ -223,7 +223,7 @@ lightsOutRoutes.post('/goalie-waitlist', zValidator('json', inviteRequestSchema)
       <p style="margin:0 0 14px;">No payment was taken and there is nothing else you need to do. The moment a goalie spot opens, we email you a single-use invite code - codes go out in waitlist order, and the spot is claimed when payment is made.</p>
       <p style="margin:0;">Keep ${first} in the crease. We hope to see those pads under the glow.</p>
     `));
-  await sendEmail(c.env, 'johnny@ultimatetournaments.com', `Lights Out ${loc.key === 'madison' ? 'MADISON ' : ''}GOALIE WAITLIST: ${b.playerName.trim()} (${b.teamName.trim()})`,
+  await sendEmail(c.env, 'johnny@ultimatetournaments.com', `Lights Out ${loc.key === 'chicago' ? 'CHICAGO ' : ''}GOALIE WAITLIST: ${b.playerName.trim()} (${b.teamName.trim()})`,
     emailShell(`
       <p style="margin:0 0 6px;">Player: <b>${b.playerName.trim()}</b> (${b.birthYear || 'birth year n/a'}, Goalie)</p>
       <p style="margin:0 0 6px;">Team: ${b.teamName.trim()}</p>
@@ -317,7 +317,7 @@ lightsOutRoutes.post('/register', zValidator('json', registerSchema), async (c) 
     `).bind(b.playerName.trim(), b.jerseyNumber || null, b.teamName.trim(), b.birthYear || null,
       b.position || null, b.parentName.trim(), b.email.trim().toLowerCase(), b.phone || null, b.payType,
       // The page the code is redeemed on decides the event: a code issued for
-      // St. Louis that staff later points at Madison just works there
+      // St. Louis that staff later points at Chicago just works there
       loc.key, id).run();
   } else {
     // Goalie cap: paid goalies hold the spots. A full division never
@@ -451,7 +451,7 @@ lightsOutRoutes.get('/register/:id/verify', async (c) => {
       <p style="margin:0;color:#7fd8ff;">The lights go out soon.</p>
     `));
 
-  await sendEmail(c.env, 'johnny@ultimatetournaments.com', `Lights Out ${locOf(row.location).key === 'madison' ? 'MADISON ' : ''}PAID registration: ${row.player_name} ($${(paidCents / 100).toFixed(0)}${isDeposit ? ' deposit' : ' full'})`,
+  await sendEmail(c.env, 'johnny@ultimatetournaments.com', `Lights Out ${locOf(row.location).key === 'chicago' ? 'CHICAGO ' : ''}PAID registration: ${row.player_name} ($${(paidCents / 100).toFixed(0)}${isDeposit ? ' deposit' : ' full'})`,
     emailShell(`
       <p style="margin:0 0 12px;font-weight:bold;color:#fff;">New PAID Lights Out registration</p>
       <p style="margin:0 0 4px;">Player: <b>${row.player_name}</b> ${row.jersey_number ? `#${row.jersey_number}` : ''}</p>
@@ -700,14 +700,14 @@ lightsOutRoutes.patch('/admin/requests/:id', authMiddleware, requireRole('admin'
 // The acceptance email a family gets when staff clicks Approve - shared by
 // the real approval and the admin test-send below.
 function approvedEmail(row: any, id: string): { subject: string; html: string } {
-  const isMadison = locOf(row.location).key === 'madison';
+  const isChicago = locOf(row.location).key === 'chicago';
   return {
     subject: `${row.player_name} is IN - Lights Out Invitational`,
     html: emailShell(`
       <p style="margin:0 0 14px;font-size:19px;font-weight:bold;color:#39ff14;">CONFIRMED. ${String(row.player_name).toUpperCase()} IS IN.</p>
-      <p style="margin:0 0 14px;">The star checks out. ${row.player_name} earned a Three Stars selection at ${row.star_event_name || 'a UHT event'}, and that means one thing: an official invite to the <b style="color:#7fd8ff;">glow-in-the-dark hockey tournament</b> in ${isMadison ? 'Madison' : 'St. Louis'}.</p>
-      ${isMadison
-        ? `<p style="margin:0 0 14px;">Home ice: <b style="color:#39ff14;">Legacy20 in DeForest (Madison), WI</b>. The dates are being finalized right now - we will email the exact weekend the moment it locks, along with rink details and ${row.player_name}'s team placement (built by age and position). The custom glow jerseys, glow puck, glow tee, and UHT hockey bag are all included - ${row.player_name} will pick it all up at check-in.</p>`
+      <p style="margin:0 0 14px;">The star checks out. ${row.player_name} earned a Three Stars selection at ${row.star_event_name || 'a UHT event'}, and that means one thing: an official invite to the <b style="color:#7fd8ff;">glow-in-the-dark hockey tournament</b> in ${isChicago ? 'Chicago' : 'St. Louis'}.</p>
+      ${isChicago
+        ? `<p style="margin:0 0 14px;">Home ice: <b style="color:#39ff14;">Rosemont (Chicago), IL</b>. The rink and dates are being finalized right now - we will email the exact weekend the moment it locks, along with rink details and ${row.player_name}'s team placement (built by age and position). The custom glow jerseys, glow puck, glow tee, and UHT hockey bag are all included - ${row.player_name} will pick it all up at check-in.</p>`
         : `<p style="margin:0 0 14px;">Mark the calendar: <b style="color:#39ff14;">June 11-13, 2027</b> in St. Louis. We will send rink details and ${row.player_name}'s team placement (built by age and position) as the event gets closer. The custom glow jerseys, glow puck, glow tape, glow tee, and UHT hockey bag are all included - ${row.player_name} will pick it all up at check-in, right before our opening ceremonies on June 11th.</p>`}
       <div style="text-align:center;margin:0 0 16px;">
         <a href="https://ultimatetournaments.com/lights-out/size?id=${id}" style="display:inline-block;background:linear-gradient(90deg,#39ff14,#00ccff);color:#04091a;text-decoration:none;font-weight:bold;padding:12px 30px;border-radius:999px;font-size:14px;">PICK ${String(row.player_name).split(' ')[0].toUpperCase()}'S JERSEY + TEE SIZES</a>
@@ -884,7 +884,7 @@ function sizesEmail(row: any, id: string): { subject: string; html: string } {
       <div style="text-align:center;margin:0 0 18px;">
         <a href="https://ultimatetournaments.com/lights-out/size?id=${id}" style="display:inline-block;background:linear-gradient(90deg,#39ff14,#00ccff);color:#04091a;text-decoration:none;font-weight:bold;padding:13px 34px;border-radius:999px;font-size:15px;">PICK ${first.toUpperCase()}'S SIZES</a>
       </div>
-      <p style="margin:0 0 18px;color:#7fd8ff;font-size:13px;text-align:center;">Everything will be waiting at check-in${locOf(row.location).key === 'madison' ? '.' : ', right before our opening ceremonies on June 11th.'}</p>
+      <p style="margin:0 0 18px;color:#7fd8ff;font-size:13px;text-align:center;">Everything will be waiting at check-in${locOf(row.location).key === 'chicago' ? '.' : ', right before our opening ceremonies on June 11th.'}</p>
       ${balance > 0 ? `
       <div style="border-top:1px solid rgba(0,204,255,.25);padding-top:16px;margin:0 0 18px;">
         <p style="margin:0 0 10px;color:#ffb84d;"><b>Balance due: $${(balance / 100).toFixed(0)}.</b> Your deposit got ${first}'s spot - pay the balance as soon as possible to be fully locked in for June.</p>
@@ -1460,30 +1460,30 @@ lightsOutRoutes.post('/admin/soldout-emails', async (c) => {
   return c.json({ success: true, data: { sent: sent.length, remaining: left, unsubscribed } });
 });
 
-// Admin: announce Madison to the sold-out waitlist. The waitlist was
+// Admin: announce Chicago to the sold-out waitlist. The waitlist was
 // promised the first opportunity to register when the second location
 // landed - this is that email. Batched like the other senders: ?test=email
 // sends one sample, ?dry=1 counts, otherwise sends up to ?batch (default 20,
-// max 40) per call. Idempotent via madison_invite_sent_at; families who
-// already paid for Madison are skipped.
-lightsOutRoutes.post('/admin/madison-waitlist-invites', authMiddleware, requireRole('admin', 'director'), async (c) => {
+// max 40) per call. Idempotent via chicago_invite_sent_at; families who
+// already paid for Chicago are skipped.
+lightsOutRoutes.post('/admin/chicago-waitlist-invites', authMiddleware, requireRole('admin', 'director'), async (c) => {
   const db = c.env.DB;
-  try { await db.prepare('ALTER TABLE lights_out_registrations ADD COLUMN madison_invite_sent_at TEXT').run(); } catch {}
+  try { await db.prepare('ALTER TABLE lights_out_registrations ADD COLUMN chicago_invite_sent_at TEXT').run(); } catch {}
 
-  const madisonEmail = (row: any) => {
+  const chicagoEmail = (row: any) => {
     const first = String(row.player_name || '').trim().split(/\s+/)[0] || 'your player';
     return {
       subject: `The second Lights Out location is OFFICIAL - ${first} hears it first`,
       html: emailShell(`
-        <p style="margin:0 0 14px;text-align:center;"><span style="display:inline-block;background:#04091a;border:1px solid rgba(57,255,20,.6);border-radius:10px;padding:12px 26px;font-size:17px;font-weight:bold;letter-spacing:2px;color:#39ff14;">MADISON, WISCONSIN</span></p>
+        <p style="margin:0 0 14px;text-align:center;"><span style="display:inline-block;background:#04091a;border:1px solid rgba(57,255,20,.6);border-radius:10px;padding:12px 26px;font-size:17px;font-weight:bold;letter-spacing:2px;color:#39ff14;">CHICAGO, ILLINOIS</span></p>
         <p style="margin:0 0 14px;">Hi ${row.parent_name},</p>
-        <p style="margin:0 0 14px;">We said the waitlist would hear it first, and here it is: the <b style="color:#7fd8ff;">second Lights Out Invitational</b> is official. Home ice is <b style="color:#39ff14;">Legacy20 in DeForest (Madison), WI</b>, and the exact dates are being finalized now - you will get them the moment they lock.</p>
-        <p style="margin:0 0 14px;">Because ${first} is on the waitlist, you are getting this <b style="color:#39ff14;">before anyone else hears a word</b>. Registration works the same as St. Louis: $550 per player, or a $200 non-refundable deposit holds the spot, with every piece of custom Madison-edition swag included - glow jerseys, collector stick, glow puck, tee, trading cards, ring and the UHT duffle.</p>
+        <p style="margin:0 0 14px;">We said the waitlist would hear it first, and here it is: the <b style="color:#7fd8ff;">second Lights Out Invitational</b> is official. Home ice is <b style="color:#39ff14;">Rosemont (Chicago), IL</b>, and the rink and exact dates are being finalized now - you will get them the moment they lock.</p>
+        <p style="margin:0 0 14px;">Because ${first} is on the waitlist, you are getting this <b style="color:#39ff14;">before anyone else hears a word</b>. Registration works the same as St. Louis: $550 per player, or a $200 non-refundable deposit holds the spot, with every piece of custom Chicago-edition swag included - glow jerseys, collector stick, glow puck, tee, trading cards, ring and the UHT duffle.</p>
         <p style="margin:0 0 16px;text-align:center;">
-          <a href="https://ultimatetournaments.com/lights-out/madison/" style="display:inline-block;background:#39ff14;color:#04091a;text-decoration:none;font-weight:bold;padding:14px 36px;border-radius:10px;font-size:15px;">REGISTER FOR MADISON</a>
+          <a href="https://ultimatetournaments.com/lights-out/chicago/" style="display:inline-block;background:#39ff14;color:#04091a;text-decoration:none;font-weight:bold;padding:14px 36px;border-radius:10px;font-size:15px;">REGISTER FOR CHICAGO</a>
         </p>
         <p style="margin:0 0 14px;">If ${first} earned a Three Stars selection at any UHT event, register straight off the page. No star yet? Hit <b style="color:#7fd8ff;">Request an Invite</b> on the page - it is free, and waitlist families go to the top of the review pile.</p>
-        <p style="margin:0;color:#ffb84d;font-size:13px;font-weight:bold;">St. Louis sold out in 7 days. A waitlist spot does not hold a Madison spot - registration does.</p>
+        <p style="margin:0;color:#ffb84d;font-size:13px;font-weight:bold;">St. Louis sold out in 7 days. A waitlist spot does not hold a Chicago spot - registration does.</p>
       `),
     };
   };
@@ -1491,10 +1491,10 @@ lightsOutRoutes.post('/admin/madison-waitlist-invites', authMiddleware, requireR
   const pending = () => db.prepare(`
     SELECT id, player_name, parent_name, email FROM lights_out_registrations r
     WHERE status = 'waitlist'
-      AND email IS NOT NULL AND email != '' AND madison_invite_sent_at IS NULL
+      AND email IS NOT NULL AND email != '' AND chicago_invite_sent_at IS NULL
       AND NOT EXISTS (
         SELECT 1 FROM lights_out_registrations p
-        WHERE LOWER(p.email) = LOWER(r.email) AND COALESCE(p.location,'stl') = 'madison'
+        WHERE LOWER(p.email) = LOWER(r.email) AND COALESCE(p.location,'stl') = 'chicago'
           AND COALESCE(p.amount_paid_cents, 0) > 0 AND p.status != 'refunded'
       )
     ORDER BY created_at, id
@@ -1505,7 +1505,7 @@ lightsOutRoutes.post('/admin/madison-waitlist-invites', authMiddleware, requireR
   if (test) {
     const rows = (await pending()).results || [];
     if (!rows.length) return c.json({ success: false, error: 'No waitlist rows to sample' }, 404);
-    const m = madisonEmail(rows[0]);
+    const m = chicagoEmail(rows[0]);
     await sendEmail(c.env, test, `[TEST] ${m.subject}`, m.html);
     return c.json({ success: true, data: { test, sampled: rows[0].player_name } });
   }
@@ -1522,20 +1522,20 @@ lightsOutRoutes.post('/admin/madison-waitlist-invites', authMiddleware, requireR
   let unsubscribed = 0;
   for (const row of rows) {
     if (supp.has(String(row.email || '').toLowerCase())) {
-      await db.prepare(`UPDATE lights_out_registrations SET madison_invite_sent_at = 'skipped-unsubscribed' WHERE id = ?`).bind(row.id).run();
+      await db.prepare(`UPDATE lights_out_registrations SET chicago_invite_sent_at = 'skipped-unsubscribed' WHERE id = ?`).bind(row.id).run();
       unsubscribed++;
       continue;
     }
-    const m = madisonEmail(row);
+    const m = chicagoEmail(row);
     await sendEmail(c.env, row.email, m.subject, m.html);
-    await db.prepare(`UPDATE lights_out_registrations SET madison_invite_sent_at = datetime('now') WHERE id = ?`).bind(row.id).run();
+    await db.prepare(`UPDATE lights_out_registrations SET chicago_invite_sent_at = datetime('now') WHERE id = ?`).bind(row.id).run();
     sent.push(row.player_name);
     await new Promise(res => setTimeout(res, 650));
   }
   const left = ((await pending()).results || []).length;
   if (sent.length > 0 && left === 0) {
-    await sendEmail(c.env, 'johnny@ultimatetournaments.com', 'Lights Out: Madison announcement sent to the full waitlist',
-      emailShell(`<p style="margin:0;">Every sold-out waitlist family has now been told about Madison (Legacy20, DeForest) with the register link. Watch the admin Lights Out page, Madison tab, for registrations.</p>`));
+    await sendEmail(c.env, 'johnny@ultimatetournaments.com', 'Lights Out: Chicago announcement sent to the full waitlist',
+      emailShell(`<p style="margin:0;">Every sold-out waitlist family has now been told about Chicago (Rosemont, IL) with the register link. Watch the admin Lights Out page, Chicago tab, for registrations.</p>`));
   }
   return c.json({ success: true, data: { sent: sent.length, remaining: left, unsubscribed } });
 });

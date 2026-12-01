@@ -61,7 +61,7 @@ export default function LightsOutAdminPage() {
   const [allRows, setAllRows] = useState<any[]>([]);
   // Two cities, one table: every view below runs on the selected city's
   // rows only (old rows have no location and count as St. Louis)
-  const [loc, setLoc] = useState<'stl' | 'madison'>('stl');
+  const [loc, setLoc] = useState<'stl' | 'chicago'>('stl');
   const rows = useMemo(() => allRows.filter((r: any) => (r.location || 'stl') === loc), [allRows, loc]);
   const setRows = setAllRows;
   const [loaded, setLoaded] = useState(false);
@@ -135,26 +135,26 @@ export default function LightsOutAdminPage() {
   };
   useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Madison launch: announce the second location to the sold-out waitlist.
-  // The endpoint is idempotent (madison_invite_sent_at per row), sends in
-  // batches, and skips anyone already paid for Madison or unsubscribed.
+  // Chicago launch: announce the second location to the sold-out waitlist.
+  // The endpoint is idempotent (chicago_invite_sent_at per row), sends in
+  // batches, and skips anyone already paid for Chicago or unsubscribed.
   const [inviteMsg, setInviteMsg] = useState('');
   const [inviteBusy, setInviteBusy] = useState(false);
   const [inviteRemaining, setInviteRemaining] = useState<number | null>(null);
   const checkInviteRemaining = async () => {
     try {
-      const res = await fetch(`${API}/admin/madison-waitlist-invites?dry=1`, { method: 'POST', headers: hdrs() });
+      const res = await fetch(`${API}/admin/chicago-waitlist-invites?dry=1`, { method: 'POST', headers: hdrs() });
       const j = await res.json();
       if (j.success) setInviteRemaining(j.data?.remaining ?? null);
     } catch {}
   };
-  useEffect(() => { if (loc === 'madison') checkInviteRemaining(); }, [loc]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (loc === 'chicago') checkInviteRemaining(); }, [loc]); // eslint-disable-line react-hooks/exhaustive-deps
   const sendInviteTest = async () => {
     const to = testEmail.trim();
     if (!to.includes('@')) { setInviteMsg('Enter the email to send the test to (box above the table).'); return; }
     setInviteBusy(true); setInviteMsg('');
     try {
-      const res = await fetch(`${API}/admin/madison-waitlist-invites?test=${encodeURIComponent(to)}`, { method: 'POST', headers: hdrs() });
+      const res = await fetch(`${API}/admin/chicago-waitlist-invites?test=${encodeURIComponent(to)}`, { method: 'POST', headers: hdrs() });
       const j = await res.json();
       setInviteMsg(j.success ? `Test sent to ${to} (sample family: ${j.data?.sampled}). Check the inbox, click the button.` : (j.error || 'Test failed.'));
     } catch { setInviteMsg('Test failed - try again.'); }
@@ -162,18 +162,18 @@ export default function LightsOutAdminPage() {
   };
   const sendInviteBlast = async () => {
     const n = inviteRemaining ?? 0;
-    if (!window.confirm(`Email the Madison announcement to ${n} waitlist famil${n === 1 ? 'y' : 'ies'}? Sends in batches; nobody is ever emailed twice.`)) return;
+    if (!window.confirm(`Email the Chicago announcement to ${n} waitlist famil${n === 1 ? 'y' : 'ies'}? Sends in batches; nobody is ever emailed twice.`)) return;
     setInviteBusy(true);
     let total = 0;
     try {
       for (let i = 0; i < 12; i++) {
-        const res = await fetch(`${API}/admin/madison-waitlist-invites`, { method: 'POST', headers: hdrs() });
+        const res = await fetch(`${API}/admin/chicago-waitlist-invites`, { method: 'POST', headers: hdrs() });
         const j = await res.json();
         if (!j.success) { setInviteMsg(j.error || 'Send failed partway - click again to continue, nobody gets a repeat.'); break; }
         total += j.data?.sent || 0;
         setInviteMsg(`Sent ${total} so far - ${j.data?.remaining} to go...`);
         setInviteRemaining(j.data?.remaining ?? 0);
-        if ((j.data?.remaining ?? 0) === 0) { setInviteMsg(`Done - the Madison announcement went to ${total} waitlist families.`); break; }
+        if ((j.data?.remaining ?? 0) === 0) { setInviteMsg(`Done - the Chicago announcement went to ${total} waitlist families.`); break; }
       }
     } catch { setInviteMsg('Send hit an error - click again to continue, nobody gets a repeat.'); }
     setInviteBusy(false);
@@ -378,12 +378,12 @@ export default function LightsOutAdminPage() {
           <p className="text-sm text-[#6e6e73] mt-1 mb-4">
             {loc === 'stl'
               ? 'St. Louis - sold out in 7 days. Registrations, team building, swag, jerseys and the schedule all live here.'
-              : 'Madison - the second location (Legacy20, DeForest). Registrations, requests and codes for Madison live here.'}
+              : 'Chicago - the second location (Rosemont, IL). Registrations, requests and codes for Chicago live here.'}
           </p>
         </div>
         {/* City switcher - every tab below shows only the selected city */}
         <div className="flex rounded-xl border border-[#e8e8ed] overflow-hidden text-sm font-bold self-start">
-          {([['stl', 'St. Louis'], ['madison', 'Madison']] as const).map(([k, label]) => (
+          {([['stl', 'St. Louis'], ['chicago', 'Chicago']] as const).map(([k, label]) => (
             <button key={k} onClick={() => { setLoc(k); setDivFilter(null); setFilter('all'); }}
               className={`px-5 py-2.5 transition ${loc === k ? 'bg-[#003e79] text-white' : 'bg-white text-[#003e79] hover:bg-[#f0f7ff]'}`}>
               {label}
@@ -404,13 +404,13 @@ export default function LightsOutAdminPage() {
         ))}
       </div>
 
-      {/* Madison launch panel: the one-time announcement to the sold-out
-          waitlist. Lives on the Madison city only; disappears once sent. */}
-      {loc === 'madison' && tab === 'registrations' && loaded && (inviteRemaining === null || inviteRemaining > 0) && (
+      {/* Chicago launch panel: the one-time announcement to the sold-out
+          waitlist. Lives on the Chicago city only; disappears once sent. */}
+      {loc === 'chicago' && tab === 'registrations' && loaded && (inviteRemaining === null || inviteRemaining > 0) && (
         <div className="bg-[#f0f7ff] border border-[#bfe0f5] rounded-2xl px-5 py-4 mb-5">
-          <p className="text-sm font-bold text-[#003e79]">Invite the waitlist to Madison</p>
+          <p className="text-sm font-bold text-[#003e79]">Invite the waitlist to Chicago</p>
           <p className="text-xs text-[#6e6e73] mt-1 mb-3">
-            {inviteRemaining === null ? 'Checking who is still waiting...' : `${inviteRemaining} waitlist families have not been told about Madison yet.`} They were promised first crack at the second location - this email keeps that promise, with the register link. Families who already paid for Madison or unsubscribed are skipped automatically.
+            {inviteRemaining === null ? 'Checking who is still waiting...' : `${inviteRemaining} waitlist families have not been told about Chicago yet.`} They were promised first crack at the second location - this email keeps that promise, with the register link. Families who already paid for Chicago or unsubscribed are skipped automatically.
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <input value={testEmail} onChange={e => setTestEmail(e.target.value)} placeholder="you@email.com"

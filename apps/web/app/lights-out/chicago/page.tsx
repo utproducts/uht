@@ -1,11 +1,11 @@
 'use client';
 
 /*
-  LIGHTS OUT INVITATIONAL - MADISON. The second location, promised to the
+  LIGHTS OUT INVITATIONAL - CHICAGO. The second location, promised to the
   sold-out St. Louis waitlist. Same rules (Three Stars earn invites, others
-  request one), same pricing ($550 / $200 deposit), all-new Madison-edition
+  request one), same pricing ($550 / $200 deposit), all-new Chicago-edition
   swag designs. Purple treatment sets it apart from the green STL page.
-  Every API call tags location: 'madison'.
+  Every API call tags location: 'chicago'.
 */
 
 /* eslint-disable react/no-unescaped-entities */
@@ -17,20 +17,20 @@ const oswald = Oswald({ subsets: ['latin'], weight: ['700'] });
 const rajdhani = Rajdhani({ subsets: ['latin'], weight: ['500', '600', '700'] });
 
 const API = 'https://uht.chad-157.workers.dev/api/lights-out';
-const LOCATION = 'madison';
+const LOCATION = 'chicago';
 
-// Identical swag package to St. Louis - the Madison designs are their own
+// Identical swag package to St. Louis - the Chicago designs are their own
 // and get revealed as they are finished, so these cards run icon-first.
 const SWAG: { name: string; desc: string; icon: string }[] = [
-  { name: 'Two Custom Jerseys', desc: 'Home and away glow-edition jerseys in an all-new Madison design, made for this event only. Keep both.', icon: 'M16 3l2 3h3v6l-2 1v8H5v-8l-2-1V6h3l2-3h8z' },
-  { name: 'Custom Hockey Stick Collectible', desc: 'A Madison-edition collector stick. Made once, never again.', icon: 'M4 17l6-6 4 4 6-6M4 7h4v4' },
+  { name: 'Two Custom Jerseys', desc: 'Home and away glow-edition jerseys in an all-new Chicago design, made for this event only. Keep both.', icon: 'M16 3l2 3h3v6l-2 1v8H5v-8l-2-1V6h3l2-3h8z' },
+  { name: 'Custom Hockey Stick Collectible', desc: 'A Chicago-edition collector stick. Made once, never again.', icon: 'M4 17l6-6 4 4 6-6M4 7h4v4' },
   { name: 'Custom Glow UHT Puck', desc: 'A collector glow-in-the-dark UHT puck. Nobody else can get one.', icon: 'M12 12m-8 0a8 3.5 0 1 0 16 0a8 3.5 0 1 0 -16 0' },
   { name: 'Glow T-Shirt', desc: 'A custom glow tee for every player. Lights off, logo on.', icon: 'M8 4l4 2 4-2 4 4-3 3v9H7v-9L4 8l4-4z' },
   { name: 'UHT Duffle Bag', desc: 'A full-size UHT duffle bag to haul it all home in.', icon: 'M3 9h18v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9zm5 0V7a4 4 0 018 0v2' },
   { name: 'Custom Trading Cards', desc: 'Your own player trading card - name, number, and photo, printed like the pros.', icon: 'M7 5h10a2 2 0 012 2v12a2 2 0 01-2 2H7a2 2 0 01-2-2V7a2 2 0 012-2zm2-2h8M9 10h6M9 13h6M9 16h4' },
   { name: 'Trading Card Booklet', desc: 'A collector booklet to hold every card from the event - trade your way to the full set.', icon: 'M4 5a2 2 0 012-2h6v18H6a2 2 0 01-2-2V5zm8-2h6a2 2 0 012 2v14a2 2 0 01-2 2h-6M12 3v18' },
   { name: 'Custom Lights Out Ring', desc: 'A heavyweight custom ring made only for this event. Wear the night forever.', icon: 'M12 14m-6 0a6 6 0 1 0 12 0a6 6 0 1 0 -12 0M9 8l3-5 3 5' },
-  { name: 'And We Are Not Done', desc: 'More exclusive swag is being added. Madison hears about it first.', icon: 'M12 3v18M3 12h18' },
+  { name: 'And We Are Not Done', desc: 'More exclusive swag is being added. Chicago hears about it first.', icon: 'M12 3v18M3 12h18' },
 ];
 
 function RequestInviteModal({ onClose }: { onClose: () => void }) {
@@ -88,7 +88,7 @@ function RequestInviteModal({ onClose }: { onClose: () => void }) {
           <>
             <p className={`${rajdhani.className} text-sm font-semibold tracking-[0.35em] text-[#c88bff] mb-1`}>NO STAR YET?</p>
             <h3 className={`${rajdhani.className} text-3xl font-bold tracking-[0.08em] text-white lo-glow-purple mb-1`}>REQUEST AN INVITE</h3>
-            <p className="text-white/60 text-[13px] leading-relaxed mb-1.5">Think your player belongs on glowing ice in Madison? Tell us who they are and why.</p>
+            <p className="text-white/60 text-[13px] leading-relaxed mb-1.5">Think your player belongs on glowing ice in Chicago? Tell us who they are and why.</p>
             <p className={`${rajdhani.className} text-[#ffb84d]/85 text-sm font-semibold tracking-[0.1em] mb-4`}>REQUESTING DOES NOT MEAN APPROVAL - THIS IS A VERY LIMITED EVENT AND FIRST SPOTS GO TO OUR THREE STARS WINNERS</p>
             <div className="space-y-3">
               <input className={inputCls} placeholder="Player full name *" value={f.playerName} onChange={(e) => set('playerName', e.target.value)} />
@@ -231,7 +231,7 @@ function RegisterModal({ onClose, onRequestInstead, initialCode }: { onClose: ()
           </div>
         ) : (
           <>
-            <p className={`${rajdhani.className} text-sm font-semibold tracking-[0.35em] text-[#39ff14] mb-1`}>OFFICIAL REGISTRATION - MADISON</p>
+            <p className={`${rajdhani.className} text-sm font-semibold tracking-[0.35em] text-[#39ff14] mb-1`}>OFFICIAL REGISTRATION - CHICAGO</p>
             <h3 className={`${rajdhani.className} text-3xl font-bold tracking-[0.08em] text-white lo-glow-purple mb-1`}>CLAIM YOUR SPOT</h3>
             <p className="text-white/60 text-[13px] leading-relaxed mb-1.5">For Three Stars winners and invite code holders. Tell us where your player earned their Three Star - we verify every registration against the official scoresheets before the invite is confirmed.</p>
             <p className={`${rajdhani.className} text-[#39ff14] text-base font-bold tracking-[0.08em] mb-1`}>$550 PER PLAYER (OR $200 DEPOSIT) &middot; ALL SWAG INCLUDED</p>
@@ -342,7 +342,7 @@ function RegisterModal({ onClose, onRequestInstead, initialCode }: { onClose: ()
   );
 }
 
-export default function LightsOutMadisonPage() {
+export default function LightsOutChicagoPage() {
   const [showRegister, setShowRegister] = useState(false);
   const [showRequest, setShowRequest] = useState(false);
   const [inviteCode, setInviteCode] = useState<string | undefined>(undefined);
@@ -356,14 +356,14 @@ export default function LightsOutMadisonPage() {
     if (inv || q.get('register')) {
       if (inv) setInviteCode(inv);
       setShowRegister(true);
-      window.history.replaceState({}, '', '/lights-out/madison/');
+      window.history.replaceState({}, '', '/lights-out/chicago/');
       return;
     }
     // Back from Stripe: confirm the session actually paid, then celebrate
     const reg = q.get('reg');
     const sid = q.get('session_id');
     if (!reg || !sid) return;
-    window.history.replaceState({}, '', '/lights-out/madison/');
+    window.history.replaceState({}, '', '/lights-out/chicago/');
     setPaidState('verifying');
     fetch(`${API}/register/${encodeURIComponent(reg)}/verify?session_id=${encodeURIComponent(sid)}`)
       .then(r => r.json())
@@ -408,15 +408,15 @@ export default function LightsOutMadisonPage() {
             <h1 className={`${oswald.className} text-6xl sm:text-7xl lg:text-[86px] font-bold uppercase tracking-tight leading-[0.95] text-white`}>
               <span className="bg-gradient-to-r from-[#a855f7] via-[#c88bff] to-[#ecd9ff] bg-clip-text text-transparent">LIGHTS OUT</span>
               <br />
-              MADISON
+              CHICAGO
             </h1>
 
             <p className={`${rajdhani.className} mt-5 text-2xl sm:text-3xl font-bold tracking-[0.14em] text-[#39ff14] lo-glow-green`}>THE SECOND LOCATION IS OFFICIAL</p>
             <p className="mt-4 text-lg sm:text-xl text-white/60 leading-relaxed max-w-xl mx-auto lg:mx-0">
               St. Louis sold out in 7 days. So we found a second rink and turned the lights off there too.
-              The arena goes dark, the ice glows - and this time, Wisconsin gets the weekend.
+              The arena goes dark, the ice glows - and this time, Chicago gets the weekend.
             </p>
-            <p className={`${rajdhani.className} mt-3 text-[#c88bff]/80 text-base font-medium tracking-[0.3em]`}>LEGACY20 &middot; DEFOREST (MADISON), WI &middot; <span className="text-[#39ff14]">DATES ANNOUNCED SOON</span></p>
+            <p className={`${rajdhani.className} mt-3 text-[#c88bff]/80 text-base font-medium tracking-[0.3em]`}>ROSEMONT (CHICAGO), IL &middot; <span className="text-[#39ff14]">RINK + DATES ANNOUNCED SOON</span></p>
 
             <div className="mt-9 flex flex-col sm:flex-row items-center lg:justify-start justify-center gap-4 flex-wrap">
               <button onClick={() => setShowRegister(true)}
@@ -434,15 +434,15 @@ export default function LightsOutMadisonPage() {
 
           <div className="order-1 lg:order-2 flex justify-center">
             <img
-              src="/lights-out-madison-logo.png"
-              alt="UHT Lights Out Invitational Madison - capitol skyline shield logo"
+              src="/lights-out-chicago-logo.png"
+              alt="UHT Lights Out Invitational Chicago - skyline shield logo"
               className="w-[300px] sm:w-[390px] lg:w-[500px] max-w-full"
               style={{ filter: 'drop-shadow(0 0 28px rgba(57,255,20,.35)) drop-shadow(0 0 60px rgba(0,204,255,.18))', animation: 'loFloat 7s ease-in-out infinite' }}
             />
           </div>
         </div>
 
-        {/* WAITLIST FIRST - why Madison exists */}
+        {/* WAITLIST FIRST - why Chicago exists */}
         <div className="lo-card rounded-3xl p-7 sm:p-9 text-center mb-14" style={{ borderColor: 'rgba(57,255,20,.4)', boxShadow: '0 0 40px rgba(57,255,20,.1)' }}>
           <p className={`${rajdhani.className} text-sm font-semibold tracking-[0.35em] text-[#39ff14] mb-2`}>WE KEPT OUR WORD</p>
           <h2 className={`${rajdhani.className} text-3xl sm:text-4xl font-bold tracking-[0.08em] text-white lo-glow-green`}>THE WAITLIST HEARD IT FIRST</h2>
@@ -460,7 +460,7 @@ export default function LightsOutMadisonPage() {
         <div className="max-w-xl mx-auto text-center pb-14">
           <p className="text-white/70 text-base leading-[1.8]">
             The arena goes dark. The ice glows. Your tape leaves light trails and the puck burns neon across the blue line.
-            One weekend, Madison turns hockey into something nobody has played before - and the only way in is to <b className="text-[#39ff14] font-semibold">earn it</b>.
+            One weekend, Chicago turns hockey into something nobody has played before - and the only way in is to <b className="text-[#39ff14] font-semibold">earn it</b>.
           </p>
         </div>
 
@@ -484,9 +484,9 @@ export default function LightsOutMadisonPage() {
         {/* SWAG */}
         <div className="text-center pb-3">
           <h2 className={`${rajdhani.className} text-4xl font-bold tracking-[0.12em] lo-glow-purple`}>EVERY PLAYER LEAVES LOADED</h2>
-          <p className="text-white/55 text-sm mt-2">The full St. Louis package - in an all-new Madison design. Included with your invitation.</p>
+          <p className="text-white/55 text-sm mt-2">The full St. Louis package - in an all-new Chicago design. Included with your invitation.</p>
         </div>
-        <p className={`${rajdhani.className} text-center text-[#c88bff]/70 text-sm font-semibold tracking-[0.25em] pb-7`}>MADISON-EDITION DESIGNS REVEALED SOON - REGISTERED FAMILIES SEE THEM FIRST</p>
+        <p className={`${rajdhani.className} text-center text-[#c88bff]/70 text-sm font-semibold tracking-[0.25em] pb-7`}>CHICAGO-EDITION DESIGNS REVEALED SOON - REGISTERED FAMILIES SEE THEM FIRST</p>
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 pb-16">
           {SWAG.map((s, i) => (
             <div key={s.name} className="lo-card rounded-2xl p-5 transition-all" style={{ animation: `loFloat ${5 + (i % 3)}s ease-in-out infinite` }}>
@@ -501,10 +501,10 @@ export default function LightsOutMadisonPage() {
 
         {/* CLOSER */}
         <div className="lo-card rounded-3xl p-8 sm:p-10 text-center mb-16" style={{ borderColor: 'rgba(57,255,20,.3)' }}>
-          <h2 className={`${rajdhani.className} text-3xl sm:text-4xl font-bold tracking-[0.08em] lo-glow-green text-white`}>ST. LOUIS SOLD OUT IN 7 DAYS. MADISON IS ON THE CLOCK.</h2>
+          <h2 className={`${rajdhani.className} text-3xl sm:text-4xl font-bold tracking-[0.08em] lo-glow-green text-white`}>ST. LOUIS SOLD OUT IN 7 DAYS. CHICAGO IS ON THE CLOCK.</h2>
           <p className="text-white/70 text-sm mt-3 max-w-xl mx-auto leading-relaxed">
             No standings grind. No seedings. Just the best moments from every UHT weekend - the kids who lit the lamp,
-            stood on their head, and earned the star - together on glowing ice for one unforgettable weekend in Wisconsin.
+            stood on their head, and earned the star - together on glowing ice for one unforgettable weekend in Chicago.
           </p>
           <p className="text-white/70 text-sm mt-4 max-w-xl mx-auto leading-relaxed">
             A code or a waitlist spot does not hold a place - <b className="text-[#ffb84d]">registration does</b>.
@@ -519,7 +519,7 @@ export default function LightsOutMadisonPage() {
           </div>
         </div>
 
-        <p className="text-center text-[11px] text-white/35 pb-10">Ultimate Hockey Tournaments &middot; Lights Out Invitational &middot; Legacy20 &middot; DeForest (Madison), WI</p>
+        <p className="text-center text-[11px] text-white/35 pb-10">Ultimate Hockey Tournaments &middot; Lights Out Invitational &middot; Rosemont (Chicago), IL</p>
       </div>
 
       {showRegister && <RegisterModal onClose={() => setShowRegister(false)} initialCode={inviteCode} onRequestInstead={() => { setShowRegister(false); setShowRequest(true); }} />}
@@ -535,7 +535,7 @@ export default function LightsOutMadisonPage() {
             ) : paidState === 'paid' ? (
               <>
                 <p className={`${rajdhani.className} text-sm font-semibold tracking-[0.35em] text-[#39ff14] lo-glow-green mb-3`}>PAYMENT RECEIVED</p>
-                <p className={`${rajdhani.className} text-3xl font-bold text-white mb-3`}>MADISON, YOU'RE ALMOST IN.</p>
+                <p className={`${rajdhani.className} text-3xl font-bold text-white mb-3`}>CHICAGO, YOU'RE ALMOST IN.</p>
                 <p className="text-white/70 text-sm leading-relaxed mb-6">Registration and payment are locked in. We're verifying the Three Star against the official scoresheets - the final invite confirmation hits your inbox shortly, and the dates land there too the moment they lock.</p>
                 <button onClick={() => setPaidState(null)} className={`${rajdhani.className} px-8 py-3 rounded-full text-base font-bold tracking-[0.12em] bg-gradient-to-r from-[#a855f7] to-[#00ccff] text-[#04091a]`}>LIGHTS OUT</button>
               </>
