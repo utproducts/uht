@@ -27,7 +27,7 @@ const SWAG: { name: string; desc: string; icon: string; img?: string }[] = [
   { name: 'Custom Hockey Stick Collectible', desc: 'A Chicago-edition collector stick with the flag stars on the blade. Made once, never again.', icon: 'M4 17l6-6 4 4 6-6M4 7h4v4', img: '/lights-out-chicago-stick.jpg' },
   { name: 'Custom Glow UHT Puck', desc: 'A collector glow-in-the-dark UHT puck with the Chicago skyline. Nobody else can get one.', icon: 'M12 12m-8 0a8 3.5 0 1 0 16 0a8 3.5 0 1 0 -16 0', img: '/lights-out-chicago-puck.jpg' },
   { name: 'Glow T-Shirt', desc: 'A custom glow tee for every player. Lights off, logo on.', icon: 'M8 4l4 2 4-2 4 4-3 3v9H7v-9L4 8l4-4z' },
-  { name: 'UHT Duffle Bag', desc: 'A full-size UHT duffle bag to haul it all home in.', icon: 'M3 9h18v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9zm5 0V7a4 4 0 018 0v2' },
+  { name: 'UHT Duffle Bag', desc: 'A full-size Chicago-edition duffle bag to haul it all home in.', icon: 'M3 9h18v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9zm5 0V7a4 4 0 018 0v2', img: '/lights-out-chicago-duffle.jpg' },
   { name: 'Custom Trading Cards', desc: 'Your own player trading card - name, number, and photo, printed like the pros.', icon: 'M7 5h10a2 2 0 012 2v12a2 2 0 01-2 2H7a2 2 0 01-2-2V7a2 2 0 012-2zm2-2h8M9 10h6M9 13h6M9 16h4' },
   { name: 'Trading Card Booklet', desc: 'A collector booklet to hold every card from the event - trade your way to the full set.', icon: 'M4 5a2 2 0 012-2h6v18H6a2 2 0 01-2-2V5zm8-2h6a2 2 0 012 2v14a2 2 0 01-2 2h-6M12 3v18' },
   { name: 'Custom Lights Out Ring', desc: 'A heavyweight custom ring with the Chicago flag on the band. Wear the night forever.', icon: 'M12 14m-6 0a6 6 0 1 0 12 0a6 6 0 1 0 -12 0M9 8l3-5 3 5', img: '/lights-out-chicago-ring.jpg' },
@@ -536,7 +536,7 @@ export default function LightsOutChicagoPage() {
           {[
             ['1', 'EARN A STAR', 'Get named one of the Three Stars at any UHT tournament game. Every star earns an invite.', '#00ccff'],
             ['2', 'GET THE CALL', 'Invitations arrive through the UHT app and email. Family and fans welcome in the stands.', '#a855f7'],
-            ['3', 'GET DRAFTED', 'No team entry needed - we build balanced teams by age and position. Show up and shine.', '#39ff14'],
+            ['3', 'GET YOUR TEAM', 'No team entry needed - we place every player on a balanced team by age and position. Show up and shine.', '#39ff14'],
           ].map(([n, t, d, c]) => (
             <div key={t as string} className="lo-card rounded-2xl p-6 transition-all">
               <div className="flex items-center gap-3 mb-3">

@@ -361,7 +361,7 @@ export default function LightsOutPage() {
           {[
             ['1', 'EARN A STAR', 'Get named one of the Three Stars at any UHT tournament game. Every star earns an invite.', '#00ccff'],
             ['2', 'GET THE CALL', 'Invitations arrive through the UHT app and email. Family and fans welcome in the stands.', '#a855f7'],
-            ['3', 'GET DRAFTED', 'No team entry needed - we build balanced teams by age and position. Show up and shine.', '#39ff14'],
+            ['3', 'GET YOUR TEAM', 'No team entry needed - we place every player on a balanced team by age and position. Show up and shine.', '#39ff14'],
           ].map(([n, t, d, c]) => (
             <div key={t as string} className="lo-card rounded-2xl p-6 transition-all">
               <div className="flex items-center gap-3 mb-3">

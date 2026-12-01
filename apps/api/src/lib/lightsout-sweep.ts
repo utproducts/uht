@@ -41,7 +41,7 @@ const CTA = `<div style="text-align:center;margin:22px 0;">
 const INCLUDES = `<ul style="margin:0 0 14px;padding-left:20px;color:#3c3c43;">
   <li>Glow-in-the-dark home and away jerseys, theirs to keep</li>
   <li>A Lights Out collector stick and glow puck made only for this event</li>
-  <li>Teams drafted and balanced by age and position - no team entry needed</li>
+  <li>Teams built and balanced by age and position - no team entry needed</li>
   <li>$550 per player, family and fans welcome in the stands</li>
 </ul>`;
 
