@@ -108,7 +108,7 @@ const LOCATIONS: Record<LocKey, {
   chicago: {
     key: 'chicago', label: 'Chicago', soldOut: false,
     page: 'https://ultimatetournaments.com/lights-out/chicago/',
-    whenWhere: 'in Rosemont (Chicago), IL - rink and dates announced soon',
+    whenWhere: 'June 4-6, 2027 in Rosemont (Chicago), IL - rink announced soon',
     stripeCity: 'Chicago, IL',
     productSuffix: ' - Chicago',
   },
@@ -447,7 +447,7 @@ lightsOutRoutes.get('/register/:id/verify', async (c) => {
       <p style="margin:0 0 14px;font-size:17px;font-weight:bold;color:#ffffff;">Payment received. ${row.player_name} is almost in.</p>
       <p style="margin:0 0 14px;">We have your <b style="color:#39ff14;">$${(paidCents / 100).toFixed(0)} ${isDeposit ? 'non-refundable deposit' : 'paid-in-full registration'}</b> for the <b style="color:#39ff14;">Lights Out Invitational</b>, claimed on a Three Stars selection at ${row.star_event_name || 'a UHT event'}.</p>
       ${isDeposit ? `<p style="margin:0 0 14px;">The remaining <b style="color:#7fd8ff;">$${(balanceCents / 100).toFixed(0)} balance</b> is due before the event - we will send a payment link with the event details.</p>` : ''}
-      <p style="margin:0 0 14px;">Our team is confirming the star against the official scoresheets now - the final invite confirmation lands in this inbox shortly, followed by dates, rink details, and team placement.</p>
+      <p style="margin:0 0 14px;">Our team is confirming the star against the official scoresheets now - the final invite confirmation lands in this inbox shortly, followed by rink details and team placement.</p>
       <p style="margin:0;color:#7fd8ff;">The lights go out soon.</p>
     `));
 
@@ -707,7 +707,7 @@ function approvedEmail(row: any, id: string): { subject: string; html: string } 
       <p style="margin:0 0 14px;font-size:19px;font-weight:bold;color:#39ff14;">CONFIRMED. ${String(row.player_name).toUpperCase()} IS IN.</p>
       <p style="margin:0 0 14px;">The star checks out. ${row.player_name} earned a Three Stars selection at ${row.star_event_name || 'a UHT event'}, and that means one thing: an official invite to the <b style="color:#7fd8ff;">glow-in-the-dark hockey tournament</b> in ${isChicago ? 'Chicago' : 'St. Louis'}.</p>
       ${isChicago
-        ? `<p style="margin:0 0 14px;">Home ice: <b style="color:#39ff14;">Rosemont (Chicago), IL</b>. The rink and dates are being finalized right now - we will email the exact weekend the moment it locks, along with rink details and ${row.player_name}'s team placement (built by age and position). The custom glow jerseys, glow puck, glow tee, and UHT hockey bag are all included - ${row.player_name} will pick it all up at check-in.</p>`
+        ? `<p style="margin:0 0 14px;">Mark the calendar: <b style="color:#39ff14;">June 4-6, 2027 in Rosemont (Chicago), IL</b>. The rink announcement is coming shortly, along with ${row.player_name}'s team placement (built by age and position). The custom glow jerseys, glow puck, glow tee, and UHT hockey bag are all included - ${row.player_name} will pick it all up at check-in.</p>`
         : `<p style="margin:0 0 14px;">Mark the calendar: <b style="color:#39ff14;">June 11-13, 2027</b> in St. Louis. We will send rink details and ${row.player_name}'s team placement (built by age and position) as the event gets closer. The custom glow jerseys, glow puck, glow tape, glow tee, and UHT hockey bag are all included - ${row.player_name} will pick it all up at check-in, right before our opening ceremonies on June 11th.</p>`}
       <div style="text-align:center;margin:0 0 16px;">
         <a href="https://ultimatetournaments.com/lights-out/size?id=${id}" style="display:inline-block;background:linear-gradient(90deg,#39ff14,#00ccff);color:#04091a;text-decoration:none;font-weight:bold;padding:12px 30px;border-radius:999px;font-size:14px;">PICK ${String(row.player_name).split(' ')[0].toUpperCase()}'S JERSEY + TEE SIZES</a>
@@ -1477,7 +1477,7 @@ lightsOutRoutes.post('/admin/chicago-waitlist-invites', authMiddleware, requireR
       html: emailShell(`
         <p style="margin:0 0 14px;text-align:center;"><span style="display:inline-block;background:#04091a;border:1px solid rgba(57,255,20,.6);border-radius:10px;padding:12px 26px;font-size:17px;font-weight:bold;letter-spacing:2px;color:#39ff14;">CHICAGO, ILLINOIS</span></p>
         <p style="margin:0 0 14px;">Hi ${row.parent_name},</p>
-        <p style="margin:0 0 14px;">We said the waitlist would hear it first, and here it is: the <b style="color:#7fd8ff;">second Lights Out Invitational</b> is official. Home ice is <b style="color:#39ff14;">Rosemont (Chicago), IL</b>, and the rink and exact dates are being finalized now - you will get them the moment they lock.</p>
+        <p style="margin:0 0 14px;">We said the waitlist would hear it first, and here it is: the <b style="color:#7fd8ff;">second Lights Out Invitational</b> is official. <b style="color:#39ff14;">June 4-6, 2027 in Rosemont (Chicago), IL</b> - the rink announcement is coming shortly, and you will get it the moment it locks.</p>
         <p style="margin:0 0 14px;">Because ${first} is on the waitlist, you are getting this <b style="color:#39ff14;">before anyone else hears a word</b>. Registration works the same as St. Louis: $550 per player, or a $200 non-refundable deposit holds the spot, with every piece of custom Chicago-edition swag included - glow jerseys, collector stick, glow puck, tee, trading cards, ring and the UHT duffle.</p>
         <p style="margin:0 0 16px;text-align:center;">
           <a href="https://ultimatetournaments.com/lights-out/chicago/" style="display:inline-block;background:#39ff14;color:#04091a;text-decoration:none;font-weight:bold;padding:14px 36px;border-radius:10px;font-size:15px;">REGISTER FOR CHICAGO</a>

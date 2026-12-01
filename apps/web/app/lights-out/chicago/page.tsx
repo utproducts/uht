@@ -19,19 +19,85 @@ const rajdhani = Rajdhani({ subsets: ['latin'], weight: ['500', '600', '700'] })
 const API = 'https://uht.chad-157.workers.dev/api/lights-out';
 const LOCATION = 'chicago';
 
-// Identical swag package to St. Louis - the Chicago designs are their own
-// and get revealed as they are finished, so these cards run icon-first.
-const SWAG: { name: string; desc: string; icon: string }[] = [
-  { name: 'Two Custom Jerseys', desc: 'Home and away glow-edition jerseys in an all-new Chicago design, made for this event only. Keep both.', icon: 'M16 3l2 3h3v6l-2 1v8H5v-8l-2-1V6h3l2-3h8z' },
-  { name: 'Custom Hockey Stick Collectible', desc: 'A Chicago-edition collector stick. Made once, never again.', icon: 'M4 17l6-6 4 4 6-6M4 7h4v4' },
-  { name: 'Custom Glow UHT Puck', desc: 'A collector glow-in-the-dark UHT puck. Nobody else can get one.', icon: 'M12 12m-8 0a8 3.5 0 1 0 16 0a8 3.5 0 1 0 -16 0' },
+// Identical swag package to St. Louis in all-new Chicago designs. Cards
+// show the real product photo once it exists in /public and fall back to
+// the icon meanwhile (tee, duffle, cards and booklet are still being made).
+const SWAG: { name: string; desc: string; icon: string; img?: string }[] = [
+  { name: 'Two Custom Jerseys', desc: 'Home and away glow-edition jerseys in an all-new Chicago design, made for this event only. Keep both.', icon: 'M16 3l2 3h3v6l-2 1v8H5v-8l-2-1V6h3l2-3h8z', img: '/lights-out-chicago-jersey-green.jpg' },
+  { name: 'Custom Hockey Stick Collectible', desc: 'A Chicago-edition collector stick with the flag stars on the blade. Made once, never again.', icon: 'M4 17l6-6 4 4 6-6M4 7h4v4', img: '/lights-out-chicago-stick.jpg' },
+  { name: 'Custom Glow UHT Puck', desc: 'A collector glow-in-the-dark UHT puck with the Chicago skyline. Nobody else can get one.', icon: 'M12 12m-8 0a8 3.5 0 1 0 16 0a8 3.5 0 1 0 -16 0', img: '/lights-out-chicago-puck.jpg' },
   { name: 'Glow T-Shirt', desc: 'A custom glow tee for every player. Lights off, logo on.', icon: 'M8 4l4 2 4-2 4 4-3 3v9H7v-9L4 8l4-4z' },
   { name: 'UHT Duffle Bag', desc: 'A full-size UHT duffle bag to haul it all home in.', icon: 'M3 9h18v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9zm5 0V7a4 4 0 018 0v2' },
   { name: 'Custom Trading Cards', desc: 'Your own player trading card - name, number, and photo, printed like the pros.', icon: 'M7 5h10a2 2 0 012 2v12a2 2 0 01-2 2H7a2 2 0 01-2-2V7a2 2 0 012-2zm2-2h8M9 10h6M9 13h6M9 16h4' },
   { name: 'Trading Card Booklet', desc: 'A collector booklet to hold every card from the event - trade your way to the full set.', icon: 'M4 5a2 2 0 012-2h6v18H6a2 2 0 01-2-2V5zm8-2h6a2 2 0 012 2v14a2 2 0 01-2 2h-6M12 3v18' },
-  { name: 'Custom Lights Out Ring', desc: 'A heavyweight custom ring made only for this event. Wear the night forever.', icon: 'M12 14m-6 0a6 6 0 1 0 12 0a6 6 0 1 0 -12 0M9 8l3-5 3 5' },
+  { name: 'Custom Lights Out Ring', desc: 'A heavyweight custom ring with the Chicago flag on the band. Wear the night forever.', icon: 'M12 14m-6 0a6 6 0 1 0 12 0a6 6 0 1 0 -12 0M9 8l3-5 3 5', img: '/lights-out-chicago-ring.jpg' },
   { name: 'And We Are Not Done', desc: 'More exclusive swag is being added. Chicago hears about it first.', icon: 'M12 3v18M3 12h18' },
 ];
+
+// Swag card: shows the real product photo once it exists in /public, falls
+// back to the icon-only card meanwhile. Static export + hydration means a
+// plain <img onError> can fire before React attaches the handler, so probe
+// the image from an effect instead.
+function SwagCard({ s, i, onOpen }: { s: { name: string; desc: string; icon: string; img?: string }; i: number; onOpen?: (src: string, title: string) => void }) {
+  const [imgOk, setImgOk] = useState(false);
+  useEffect(() => {
+    if (!s.img) return;
+    const probe = new Image();
+    probe.onload = () => setImgOk(true);
+    probe.src = s.img;
+  }, [s.img]);
+
+  return (
+    <div className="lo-card rounded-2xl overflow-hidden transition-all flex flex-col" style={{ animation: `loFloat ${5 + (i % 3)}s ease-in-out infinite` }}>
+      {imgOk && s.img && (
+        <button type="button" className="relative block w-full cursor-zoom-in" onClick={() => onOpen && onOpen(s.img as string, s.name)} aria-label={`View ${s.name} full size`}>
+          <img src={s.img} alt={s.name} loading="lazy" className="w-full h-44 object-cover" />
+          <div className="absolute inset-0" style={{ background: 'linear-gradient(180deg, transparent 55%, rgba(10,18,40,.92) 100%)' }} />
+        </button>
+      )}
+      <div className="p-5 flex-1">
+        {!(imgOk && s.img) && (
+          <div className="w-11 h-11 rounded-xl flex items-center justify-center mb-3" style={{ background: 'rgba(168,85,247,.12)', border: '1px solid rgba(168,85,247,.3)' }}>
+            <svg className="w-6 h-6 text-[#c88bff]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}><path strokeLinecap="round" strokeLinejoin="round" d={s.icon} /></svg>
+          </div>
+        )}
+        <p className={`${rajdhani.className} text-lg font-bold tracking-[0.08em] text-white uppercase`}>{s.name}</p>
+        <p className="text-[13px] text-white/60 mt-1 leading-relaxed">{s.desc}</p>
+      </div>
+    </div>
+  );
+}
+
+// Full-screen product viewer - click any swag photo to blow it up
+function Lightbox({ src, title, onClose }: { src: string; title: string; onClose: () => void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  return (
+    <div className="fixed inset-0 z-[3200] flex flex-col items-center justify-center p-4 sm:p-8" style={{ background: 'rgba(2,5,14,.93)' }} onClick={onClose}>
+      <button
+        type="button"
+        onClick={onClose}
+        aria-label="Close"
+        className="absolute top-4 right-4 w-11 h-11 rounded-full flex items-center justify-center text-white/90 hover:text-white transition z-[3300]"
+        style={{ background: 'rgba(10,18,40,.9)', border: '1px solid rgba(168,85,247,.45)', boxShadow: '0 0 24px rgba(168,85,247,.25)' }}
+      >
+        <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.4}><path strokeLinecap="round" d="M6 6l12 12M18 6L6 18" /></svg>
+      </button>
+      <img
+        src={src}
+        alt={title}
+        className="max-w-full max-h-[82vh] object-contain rounded-2xl"
+        style={{ border: '1px solid rgba(168,85,247,.35)', boxShadow: '0 0 70px rgba(168,85,247,.25)' }}
+        onClick={(e) => e.stopPropagation()}
+      />
+      <p className={`${rajdhani.className} mt-4 text-lg font-bold tracking-[0.25em] text-[#c88bff] text-center uppercase`}>{title}</p>
+    </div>
+  );
+}
 
 function RequestInviteModal({ onClose }: { onClose: () => void }) {
   const [f, setF] = useState({ playerName: '', teamName: '', birthYear: '', position: '', parentName: '', email: '', phone: '', reason: '' });
@@ -345,6 +411,7 @@ function RegisterModal({ onClose, onRequestInstead, initialCode }: { onClose: ()
 export default function LightsOutChicagoPage() {
   const [showRegister, setShowRegister] = useState(false);
   const [showRequest, setShowRequest] = useState(false);
+  const [lightbox, setLightbox] = useState<{ src: string; title: string } | null>(null);
   const [inviteCode, setInviteCode] = useState<string | undefined>(undefined);
   const [paidState, setPaidState] = useState<null | 'verifying' | 'paid' | 'failed'>(null);
 
@@ -416,7 +483,7 @@ export default function LightsOutChicagoPage() {
               St. Louis sold out in 7 days. So we found a second rink and turned the lights off there too.
               The arena goes dark, the ice glows - and this time, Chicago gets the weekend.
             </p>
-            <p className={`${rajdhani.className} mt-3 text-[#c88bff]/80 text-base font-medium tracking-[0.3em]`}>ROSEMONT (CHICAGO), IL &middot; <span className="text-[#39ff14]">RINK + DATES ANNOUNCED SOON</span></p>
+            <p className={`${rajdhani.className} mt-3 text-[#c88bff]/80 text-base font-medium tracking-[0.3em]`}>ROSEMONT (CHICAGO), IL &middot; <span className="text-[#39ff14]">JUNE 4-6, 2027</span> &middot; RINK ANNOUNCED SOON</p>
 
             <div className="mt-9 flex flex-col sm:flex-row items-center lg:justify-start justify-center gap-4 flex-wrap">
               <button onClick={() => setShowRegister(true)}
@@ -481,21 +548,24 @@ export default function LightsOutChicagoPage() {
           ))}
         </div>
 
+        {/* JERSEYS - the headliner, full width */}
+        <div className="pb-16">
+          <button type="button" className="block w-full rounded-3xl overflow-hidden cursor-zoom-in" style={{ border: '1px solid rgba(168,85,247,.35)', boxShadow: '0 0 50px rgba(168,85,247,.18)' }}
+            onClick={() => setLightbox({ src: '/lights-out-chicago-jerseys.jpg', title: 'Chicago Home Jersey' })} aria-label="View jerseys full size">
+            <img src="/lights-out-chicago-jerseys.jpg" alt="Lights Out Chicago glow-edition jersey, front, back and glow-in-the-dark night view" className="w-full block" loading="lazy" />
+          </button>
+          <p className="text-center text-[11px] text-white/40 mt-3 tracking-wide">CHICAGO SKYLINE &middot; FLAG STARS &middot; GLOW STITCHING THAT LIGHTS UP WHEN THE ARENA GOES DARK</p>
+        </div>
+
         {/* SWAG */}
         <div className="text-center pb-3">
           <h2 className={`${rajdhani.className} text-4xl font-bold tracking-[0.12em] lo-glow-purple`}>EVERY PLAYER LEAVES LOADED</h2>
           <p className="text-white/55 text-sm mt-2">The full St. Louis package - in an all-new Chicago design. Included with your invitation.</p>
         </div>
-        <p className={`${rajdhani.className} text-center text-[#c88bff]/70 text-sm font-semibold tracking-[0.25em] pb-7`}>CHICAGO-EDITION DESIGNS REVEALED SOON - REGISTERED FAMILIES SEE THEM FIRST</p>
+        <p className={`${rajdhani.className} text-center text-[#c88bff]/70 text-sm font-semibold tracking-[0.25em] pb-7`}>THE CHICAGO-EDITION DESIGNS ARE HERE - TAP ANY PHOTO TO SEE IT FULL SIZE</p>
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 pb-16">
           {SWAG.map((s, i) => (
-            <div key={s.name} className="lo-card rounded-2xl p-5 transition-all" style={{ animation: `loFloat ${5 + (i % 3)}s ease-in-out infinite` }}>
-              <div className="w-11 h-11 rounded-xl flex items-center justify-center mb-3" style={{ background: 'rgba(168,85,247,.12)', border: '1px solid rgba(168,85,247,.3)' }}>
-                <svg className="w-6 h-6 text-[#c88bff]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}><path strokeLinecap="round" strokeLinejoin="round" d={s.icon} /></svg>
-              </div>
-              <p className={`${rajdhani.className} text-lg font-bold tracking-[0.08em] text-white uppercase`}>{s.name}</p>
-              <p className="text-[13px] text-white/60 mt-1 leading-relaxed">{s.desc}</p>
-            </div>
+            <SwagCard key={s.name} s={s} i={i} onOpen={(src, title) => setLightbox({ src, title })} />
           ))}
         </div>
 
@@ -519,11 +589,12 @@ export default function LightsOutChicagoPage() {
           </div>
         </div>
 
-        <p className="text-center text-[11px] text-white/35 pb-10">Ultimate Hockey Tournaments &middot; Lights Out Invitational &middot; Rosemont (Chicago), IL</p>
+        <p className="text-center text-[11px] text-white/35 pb-10">Ultimate Hockey Tournaments &middot; Lights Out Invitational &middot; Rosemont (Chicago), IL &middot; June 4-6, 2027</p>
       </div>
 
       {showRegister && <RegisterModal onClose={() => setShowRegister(false)} initialCode={inviteCode} onRequestInstead={() => { setShowRegister(false); setShowRequest(true); }} />}
       {showRequest && <RequestInviteModal onClose={() => setShowRequest(false)} />}
+      {lightbox && <Lightbox src={lightbox.src} title={lightbox.title} onClose={() => setLightbox(null)} />}
       {paidState && (
         <div className="fixed inset-0 z-[3400] flex items-center justify-center p-4" style={{ background: 'rgba(2,5,14,.9)' }} onClick={() => paidState !== 'verifying' && setPaidState(null)}>
           <div className="w-full max-w-md rounded-3xl p-8 text-center" style={{ background: '#070d20', border: '1px solid rgba(57,255,20,.45)', boxShadow: '0 0 60px rgba(57,255,20,.2)' }} onClick={(e) => e.stopPropagation()}>
@@ -536,7 +607,7 @@ export default function LightsOutChicagoPage() {
               <>
                 <p className={`${rajdhani.className} text-sm font-semibold tracking-[0.35em] text-[#39ff14] lo-glow-green mb-3`}>PAYMENT RECEIVED</p>
                 <p className={`${rajdhani.className} text-3xl font-bold text-white mb-3`}>CHICAGO, YOU'RE ALMOST IN.</p>
-                <p className="text-white/70 text-sm leading-relaxed mb-6">Registration and payment are locked in. We're verifying the Three Star against the official scoresheets - the final invite confirmation hits your inbox shortly, and the dates land there too the moment they lock.</p>
+                <p className="text-white/70 text-sm leading-relaxed mb-6">Registration and payment are locked in. We're verifying the Three Star against the official scoresheets - the final invite confirmation hits your inbox shortly. See you June 4-6, 2027.</p>
                 <button onClick={() => setPaidState(null)} className={`${rajdhani.className} px-8 py-3 rounded-full text-base font-bold tracking-[0.12em] bg-gradient-to-r from-[#a855f7] to-[#00ccff] text-[#04091a]`}>LIGHTS OUT</button>
               </>
             ) : (

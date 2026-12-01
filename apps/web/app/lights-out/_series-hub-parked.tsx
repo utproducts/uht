@@ -93,10 +93,10 @@ export default function LightsOutHubPage() {
             <h2 className={`${oswald.className} text-5xl sm:text-6xl font-bold uppercase tracking-tight leading-[0.95] mb-2`}>
               <span className="bg-gradient-to-r from-[#a855f7] via-[#c88bff] to-[#ecd9ff] bg-clip-text text-transparent">CHICAGO</span>
             </h2>
-            <p className={`${rajdhani.className} text-[#c88bff] text-base font-semibold tracking-[0.25em] mb-4`}>ROSEMONT (CHICAGO), IL</p>
+            <p className={`${rajdhani.className} text-[#c88bff] text-base font-semibold tracking-[0.25em] mb-4`}>ROSEMONT (CHICAGO), IL &middot; JUNE 4-6, 2027</p>
             <p className="text-white/65 text-sm leading-relaxed mb-3 flex-1">
               The second location the waitlist was promised. Same dark arena, same glowing ice, all-new
-              custom Chicago-edition jerseys and swag. Dates announced soon - spots will not wait.
+              custom Chicago-edition jerseys and swag. June 4-6, 2027 - spots will not wait.
             </p>
             <p className={`${rajdhani.className} text-white/50 text-sm font-semibold tracking-[0.15em] mb-6`}>$550 PER PLAYER &middot; $200 DEPOSIT HOLDS A SPOT &middot; ALL SWAG INCLUDED</p>
             <span className={`${rajdhani.className} inline-flex items-center justify-center gap-2 px-8 py-3.5 rounded-full text-base font-bold tracking-[0.12em] text-[#04091a] group-hover:brightness-110 transition self-start`}
