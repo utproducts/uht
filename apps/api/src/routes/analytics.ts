@@ -511,6 +511,31 @@ analyticsRoutes.get('/reports/season-comparison', authMiddleware, requireRole('a
   for (const row of [...(erActive.results || []), ...(rActive.results || [])] as any[]) {
     currentMonths[row.month] = (currentMonths[row.month] || 0) + row.n;
   }
+
+  // Closed months are FROZEN (Chad, 2026-12-02): once a month ends, its
+  // registered count never moves again - a team withdrawing later must not
+  // subtract from a tile the team sat in all month. The first request after
+  // a month ends locks it at whatever the live math says right then; only
+  // the current calendar month stays live. Hand-adjusting a closed month now
+  // means UPDATE season_month_freeze, not backdating registrations.
+  try {
+    const nowMonth = now.getUTCMonth() + 1;
+    const frozenRows = await db.prepare('SELECT month, frozen FROM season_month_freeze WHERE season = ?')
+      .bind(currentSeason).all();
+    const frozenMap: Record<number, number> = {};
+    for (const row of (frozenRows.results || []) as any[]) frozenMap[row.month] = row.frozen;
+    for (const m of Object.keys(currentMonths).map(Number)) {
+      if (m === nowMonth) continue;
+      if (frozenMap[m] === undefined) {
+        await db.prepare('INSERT OR IGNORE INTO season_month_freeze (season, month, frozen) VALUES (?, ?, ?)')
+          .bind(currentSeason, m, currentMonths[m]).run();
+        frozenMap[m] = currentMonths[m];
+      }
+      currentMonths[m] = frozenMap[m];
+    }
+  } catch (e) {
+    console.log('season freeze skipped:', (e as Error)?.message);
+  }
   const approvedMonths: Record<number, number> = {};
   for (const row of [...(erApproved.results || []), ...(rApproved.results || [])] as any[]) {
     approvedMonths[row.month] = (approvedMonths[row.month] || 0) + row.n;
