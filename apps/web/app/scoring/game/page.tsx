@@ -98,7 +98,7 @@ interface GameData {
   shots: ShotRecord[];
 }
 
-type ModalType = null | 'goal' | 'penalty' | 'shots' | 'roster' | 'three-stars' | 'shootout' | 'goalie' | 'notes' | 'officials' | 'menu';
+type ModalType = null | 'goal' | 'penalty' | 'shots' | 'roster' | 'three-stars' | 'shootout' | 'goalie' | 'switch-goalie' | 'notes' | 'officials' | 'menu';
 type GoalStep = 'team' | 'player' | 'assist1' | 'assist2' | 'time' | 'goalie';
 type PenaltyStep = 'team' | 'player' | 'type' | 'time' | 'length';
 
@@ -391,6 +391,16 @@ function ScoringPageInner() {
       if (payload.eventType === 'goal' && payload.teamId) {
         if (payload.teamId === g.home_team_id) next.home_score = (g.home_score || 0) + 1;
         if (payload.teamId === g.away_team_id) next.away_score = (g.away_score || 0) + 1;
+      }
+      if (payload.eventType === 'goalie_pull' || payload.eventType === 'goalie_return') {
+        // Instant feedback in the goalie switcher - the server copy replaces
+        // this on the next fetch
+        next.events = [...(g.events || []), {
+          id: payload.clientEventId, event_type: payload.eventType, team_id: payload.teamId,
+          jersey_number: payload.jerseyNumber || null, period: payload.period || g.period || 1,
+          details: payload.details || null,
+          created_at: new Date().toISOString().slice(0, 19).replace('T', ' '),
+        }];
       }
       if (payload.eventType === 'game_start') { next.status = 'in_progress'; next.period = 1; }
       if (payload.eventType === 'period_start' && payload.period) { next.status = 'in_progress'; next.period = payload.period; }
@@ -785,6 +795,22 @@ function ScoringPageInner() {
   // Which period the always-on shots clicker (bottom bar) counts toward
   const shotsBarPeriod = Math.min(Math.max(period || 1, 1), maxEntryP);
 
+  // Who is in net for a team right now: the latest goalie_pull/goalie_return
+  // event wins ('EN' = net empty), else the lineup's starting goalie
+  const currentGoalieFor = (teamId: string | null): string | null => {
+    if (!teamId) return null;
+    let latest: any = null;
+    for (const e of ((game.events || []) as any[])) {
+      if (e.team_id !== teamId) continue;
+      if (e.event_type !== 'goalie_pull' && e.event_type !== 'goalie_return') continue;
+      if (!latest || String(e.created_at || '') >= String(latest.created_at || '')) latest = e;
+    }
+    if (latest) return latest.event_type === 'goalie_pull' ? 'EN' : (latest.jersey_number ? String(latest.jersey_number) : null);
+    const side = teamId === game.home_team_id ? lineupState?.home : lineupState?.away;
+    const starter = (side?.players || []).find((p: any) => p.is_starting_goalie);
+    return starter ? String(starter.jersey_number) : null;
+  };
+
   // Period selector shown at the top of the goal/penalty modals so a missed
   // call can be recorded against an earlier period after it has ended
   const renderEntryPeriodPills = () => (
@@ -950,9 +976,9 @@ function ScoringPageInner() {
                 className="py-5 rounded-2xl bg-amber-500 text-white text-base font-black active:bg-amber-600 disabled:opacity-50">
                 PENALTY
               </button>
-              <button onClick={() => { if (unlinkedGame()) return; setShotsPeriod(null); setModal('shots'); }} disabled={posting}
+              <button onClick={() => { if (unlinkedGame()) return; setModal('switch-goalie'); }} disabled={posting}
                 className="py-5 rounded-2xl bg-[#003e79] text-white text-base font-black active:bg-[#002d5a] disabled:opacity-50">
-                SHOTS
+                GOALIES
               </button>
             </div>
             <div className="grid grid-cols-2 gap-3">
@@ -987,9 +1013,9 @@ function ScoringPageInner() {
                 className="py-4 rounded-2xl bg-amber-500 text-white text-sm font-black active:bg-amber-600 disabled:opacity-50">
                 ADD PENALTY
               </button>
-              <button onClick={() => { if (unlinkedGame()) return; setShotsPeriod(null); setModal('shots'); }} disabled={posting}
+              <button onClick={() => { if (unlinkedGame()) return; setModal('switch-goalie'); }} disabled={posting}
                 className="py-4 rounded-2xl bg-[#003e79] text-white text-sm font-black active:bg-[#002d5a] disabled:opacity-50">
-                SHOTS
+                GOALIES
               </button>
             </div>
             <p className="text-center text-[11px] text-[#6e6e73] font-semibold">Missed something in the {periodLabel} period? Add it here, or tap any line on the sheet below to fix or remove it.</p>
@@ -1268,12 +1294,14 @@ function ScoringPageInner() {
                         <span className="text-[#86868b] font-normal"> ({ev.details === 'match' ? 'Match' : fmtPenLen(ev.penalty_minutes)})</span>
                       </p>
                     )}
+                    {ev.event_type === 'goalie_return' && <p className="text-sm text-[#003e79] font-semibold">Goalie change — #{ev.jersey_number || '?'} {teamName} now in net</p>}
+                    {ev.event_type === 'goalie_pull' && <p className="text-sm text-red-600 font-semibold">Goalie pulled — {teamName} net empty</p>}
                     {ev.event_type === 'period_start' && <p className="text-sm text-[#6e6e73]">Period {ev.period} started</p>}
                     {ev.event_type === 'period_end' && <p className="text-sm text-[#6e6e73]">End of period {ev.period}</p>}
                     {ev.event_type === 'game_start' && <p className="text-sm text-emerald-600 font-semibold">Game started</p>}
                     {ev.event_type === 'game_end' && <p className="text-sm text-red-600 font-semibold">Game ended</p>}
                   </div>
-                  {(ev.event_type === 'goal' || ev.event_type === 'penalty') && (
+                  {(ev.event_type === 'goal' || ev.event_type === 'penalty' || ev.event_type === 'goalie_pull' || ev.event_type === 'goalie_return') && (
                     <button onClick={() => deleteEvent(ev.id)} className="p-2 rounded-lg active:bg-red-50">
                       <svg className="w-5 h-5 text-red-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
@@ -1393,20 +1421,34 @@ function ScoringPageInner() {
             const oppPlayers = goalTeamId === game.home_team_id ? awayPlayers : homePlayers;
             const rosterGoalies = oppPlayers.filter(p => (p.position || '').toUpperCase().startsWith('G'));
             const goalies: any[] = lineupGoalies.length > 0 ? lineupGoalies : rosterGoalies;
+            // Whoever is in net right now (GOALIES switcher) goes first - the
+            // common case is one tap on the highlighted button
+            const oppTeamId = goalTeamId === game.home_team_id ? game.away_team_id : game.home_team_id;
+            const curJ = currentGoalieFor(oppTeamId);
+            const ordered = [...goalies].sort((a: any, b: any) =>
+              (curJ != null && String(b.jersey_number) === String(curJ) ? 1 : 0) -
+              (curJ != null && String(a.jersey_number) === String(curJ) ? 1 : 0));
             return (
               <div className="w-full">
                 <p className="text-center text-lg font-bold text-[#1d1d1f] mb-1">Scored on which goalie?</p>
                 <p className="text-center text-xs text-[#86868b] mb-4">This feeds goalie stats. Pick Empty Net if the net was empty.</p>
                 <div className="space-y-2">
-                  {goalies.map((p: any) => (
-                    <button key={p.id} onClick={() => submitGoal(goalTime || undefined, p.jersey_number)}
-                      className="w-full py-4 rounded-2xl bg-[#003e79] text-white text-lg font-bold active:bg-[#002d5a]">
-                      #{p.jersey_number} {p.first_name} {p.last_name}
-                    </button>
-                  ))}
+                  {ordered.map((p: any) => {
+                    const inNet = curJ != null && curJ !== 'EN' && String(p.jersey_number) === String(curJ);
+                    return (
+                      <button key={p.id} onClick={() => submitGoal(goalTime || undefined, p.jersey_number)}
+                        className={`w-full py-4 rounded-2xl text-lg font-bold ${inNet
+                          ? 'bg-emerald-600 text-white ring-4 ring-emerald-200 active:bg-emerald-700'
+                          : 'bg-[#003e79] text-white active:bg-[#002d5a]'}`}>
+                        #{p.jersey_number} {p.first_name} {p.last_name}{inNet ? ' - IN NET' : ''}
+                      </button>
+                    );
+                  })}
                   <button onClick={() => submitGoal(goalTime || undefined, 'EN')}
-                    className="w-full py-4 rounded-2xl bg-amber-500 text-white text-lg font-bold active:bg-amber-600">
-                    Empty Net
+                    className={`w-full py-4 rounded-2xl text-lg font-bold ${curJ === 'EN'
+                      ? 'bg-amber-500 text-white ring-4 ring-amber-200 active:bg-amber-600'
+                      : 'bg-amber-500 text-white active:bg-amber-600'}`}>
+                    Empty Net{curJ === 'EN' ? ' - NET IS EMPTY NOW' : ''}
                   </button>
                   <button onClick={() => submitGoal(goalTime || undefined, null)}
                     className="w-full py-3 rounded-xl bg-[#e8e8ed] text-[#3d3d3d] text-sm font-bold active:bg-[#d2d2d7]">
@@ -1540,10 +1582,77 @@ function ScoringPageInner() {
         );
       })()}
 
+      {/* ==================== GOALIE SWITCHER ==================== */}
+      {modal === 'switch-goalie' && (
+        <FullScreenModal title="GOALIES" onClose={() => setModal(null)}>
+          <p className="text-center text-xs text-[#86868b] mb-4">Tap whoever is in net now - new goals point at the right goalie automatically. Use PULL when the net is empty.</p>
+          {[
+            { name: game.home_team_name, id: game.home_team_id, side: lineupState?.home },
+            { name: game.away_team_name, id: game.away_team_id, side: lineupState?.away },
+          ].map(team => {
+            const cur = currentGoalieFor(team.id);
+            const players = (team.side?.players || []).filter((p: any) => p.status !== 'not_playing' && p.status !== 'suspended');
+            const goalies = players.filter((p: any) => p.is_starting_goalie || String(p.position || '').toUpperCase().startsWith('G'));
+            const skaters = players.filter((p: any) => !goalies.includes(p));
+            const curP = cur && cur !== 'EN' ? players.find((p: any) => String(p.jersey_number) === String(cur)) : null;
+            const putInNet = (p: any) => postEvent({
+              eventType: 'goalie_return', teamId: team.id, jerseyNumber: String(p.jersey_number),
+              period: game.period || 1,
+              details: `Goalie change - #${p.jersey_number} ${p.first_name || ''} ${p.last_name || ''} now in net`.replace(/\s+/g, ' '),
+            });
+            return (
+              <div key={team.id} className="w-full bg-[#fafafa] rounded-2xl p-4 mb-4">
+                <p className="font-bold text-[#1d1d1f]">{team.name}</p>
+                <p className={`text-xs font-bold mb-3 ${cur === 'EN' ? 'text-red-600' : 'text-[#6e6e73]'}`}>
+                  {cur === 'EN' ? 'NET IS EMPTY - goalie pulled'
+                    : cur ? `In net: #${cur}${curP ? ` ${curP.first_name} ${curP.last_name}` : ''}`
+                    : 'No goalie set yet - tap one below'}
+                </p>
+                <div className="space-y-2">
+                  {goalies.map((p: any) => {
+                    const inNet = cur != null && cur !== 'EN' && String(p.jersey_number) === String(cur);
+                    return (
+                      <button key={p.id} disabled={posting || inNet} onClick={() => putInNet(p)}
+                        className={`w-full py-3.5 rounded-2xl text-base font-bold transition-colors ${inNet
+                          ? 'bg-emerald-600 text-white ring-4 ring-emerald-200'
+                          : 'bg-[#003e79] text-white active:bg-[#002d5a]'}`}>
+                        #{p.jersey_number} {p.first_name} {p.last_name}{inNet ? ' - IN NET' : ''}
+                      </button>
+                    );
+                  })}
+                  {goalies.length === 0 && (
+                    <p className="text-xs text-[#86868b]">No goalies on this lineup - pick any player below.</p>
+                  )}
+                  <button disabled={posting || cur === 'EN'}
+                    onClick={() => postEvent({ eventType: 'goalie_pull', teamId: team.id, period: game.period || 1, details: 'Goalie pulled - empty net' })}
+                    className="w-full py-3 rounded-xl bg-red-50 border-2 border-red-300 text-red-700 text-sm font-bold active:bg-red-100 disabled:opacity-40">
+                    PULL GOALIE - EMPTY NET
+                  </button>
+                  <details>
+                    <summary className="text-xs font-bold text-[#003e79] cursor-pointer py-1.5">Someone else is in net (pick any player)</summary>
+                    <div className="grid grid-cols-2 gap-1.5 mt-1">
+                      {skaters.map((p: any) => (
+                        <button key={p.id} disabled={posting} onClick={() => putInNet(p)}
+                          className="py-2.5 px-2 rounded-lg bg-[#f0f7ff] text-[#003e79] text-xs font-bold leading-tight active:bg-[#e0efff]">
+                          #{p.jersey_number} {p.last_name || p.first_name}
+                        </button>
+                      ))}
+                    </div>
+                  </details>
+                </div>
+              </div>
+            );
+          })}
+          <button onClick={() => setModal(null)} className="w-full py-4 rounded-full bg-[#003e79] text-white text-lg font-bold active:bg-[#002d5a]">Done</button>
+        </FullScreenModal>
+      )}
+
       {/* ==================== MORE MENU ==================== */}
       {modal === 'menu' && (
         <FullScreenModal title="MORE OPTIONS" onClose={() => setModal(null)}>
           <div className="w-full space-y-3">
+            <MenuBtn label="Switch Goalie" desc="Who is in net / pull the goalie" onClick={() => { if (unlinkedGame()) return; setModal('switch-goalie'); }} />
+            <MenuBtn label="Shot Counts" desc="View or fix shots by period" onClick={() => { if (unlinkedGame()) return; setShotsPeriod(null); setModal('shots'); }} />
             <MenuBtn label="Three Stars" desc="Select game stars" onClick={() => setModal('three-stars')} />
             <MenuBtn label="Goalie Stats" desc="Record TOI, saves, GA" onClick={() => setModal('goalie')} />
             <MenuBtn label="Shootout" desc="Record shootout attempts" onClick={() => { setSoTeamId(game.home_team_id); setModal('shootout'); }} />
