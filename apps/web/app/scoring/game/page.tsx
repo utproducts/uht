@@ -129,6 +129,10 @@ function ScoringPageInner() {
   const [viewPeriod, setViewPeriod] = useState<number | 'all'>('all');
   // Shots modal period override (null = the game's current/last period)
   const [shotsPeriod, setShotsPeriod] = useState<number | null>(null);
+  // Period a new goal/penalty is recorded against - defaults to the game's
+  // current period when the modal opens, but scorekeepers can back-date a
+  // missed call to an earlier period
+  const [entryPeriod, setEntryPeriod] = useState<number>(1);
   // Goal/penalty line being edited
   const [editEvent, setEditEvent] = useState<GameEvent | null>(null);
   // Announcer script popup (the megaphone)
@@ -565,13 +569,13 @@ function ScoringPageInner() {
   // Goal flow with roster - scorekeepers punch in the clock time FIRST,
   // while it's still on the board, then work out who touched the puck
   const resetGoal = () => { setGoalStep('time'); setGoalTeamId(''); setGoalJersey(''); setGoalAssist1(''); setGoalAssist2(''); setGoalTime(''); };
-  const openGoal = () => { resetGoal(); setModal('goal'); };
+  const openGoal = () => { resetGoal(); setEntryPeriod(Math.max(1, game?.period || 1)); setModal('goal'); };
 
   const submitGoal = async (time?: string, goalie?: string | null) => {
     await postEvent({
       eventType: 'goal', teamId: goalTeamId,
       jerseyNumber: goalJersey || null, assist1Jersey: goalAssist1 || null, assist2Jersey: goalAssist2 || null,
-      period: game?.period || 1,
+      period: entryPeriod || game?.period || 1,
       gameTime: time || null,
       goalieJersey: goalie ?? null,
     });
@@ -594,7 +598,7 @@ function ScoringPageInner() {
   // Penalty flow with roster - clock time first, then team/player/infraction;
   // picking the infraction submits with the time captured up front
   const resetPenalty = () => { setPenaltyStep('time'); setPenaltyTeamId(''); setPenaltyJersey('');  setPenaltyPick(null); setPenaltyTime(''); setPenaltySearch(''); };
-  const openPenalty = () => { resetPenalty(); setModal('penalty'); };
+  const openPenalty = () => { resetPenalty(); setEntryPeriod(Math.max(1, game?.period || 1)); setModal('penalty'); };
 
   const submitPenalty = (penalty: { code: string; name?: string; min: number }) => {
     setPenaltyPick(penalty);
@@ -605,7 +609,7 @@ function ScoringPageInner() {
     await postEvent({
       eventType: 'penalty', teamId: penaltyTeamId,
       jerseyNumber: penaltyJersey || null, penaltyCode: penaltyPick.code, penaltyMinutes: minutes,
-      period: game?.period || 1,
+      period: entryPeriod || game?.period || 1,
       gameTime: penaltyTime || null,
       // Match = 5 min + ejection; the marker makes sheets print "Match"
       details: isMatch ? 'match' : null,
@@ -754,6 +758,31 @@ function ScoringPageInner() {
 
   const periodLabel = period === 1 ? '1st' : period === 2 ? '2nd' : period === 3 ? '3rd' : period > 3 ? 'OT' : '';
   const statusLabel = isLive ? `${periodLabel} Period` : isIntermission ? `${periodLabel} Int` : isFinal ? 'Final' : 'Pre-Game';
+
+  // Periods available for recording/correcting (always through 3, plus OT once reached)
+  const maxEntryP = Math.max(3, period || 0,
+    ...((game.events || []) as any[]).map((e: any) => e.period || 0),
+    ...((game.shots || []) as any[]).map((s: any) => s.period || 0));
+  const entryPds: number[] = []; for (let i = 1; i <= maxEntryP; i++) entryPds.push(i);
+  const pShort = (p2: number) => p2 > 3 ? (p2 === 4 ? 'OT' : `OT${p2 - 3}`) : `P${p2}`;
+  // Which period the always-on shots clicker (bottom bar) counts toward
+  const shotsBarPeriod = Math.min(Math.max(period || 1, 1), maxEntryP);
+
+  // Period selector shown at the top of the goal/penalty modals so a missed
+  // call can be recorded against an earlier period after it has ended
+  const renderEntryPeriodPills = () => (
+    <div className="flex items-center justify-center gap-2 mb-4">
+      <span className="text-[10px] font-bold text-[#86868b] uppercase tracking-widest">Period</span>
+      <div className="inline-flex bg-[#f5f5f7] rounded-full p-1">
+        {entryPds.map(p2 => (
+          <button key={p2} onClick={() => setEntryPeriod(p2)}
+            className={`px-4 py-1.5 rounded-full text-xs font-bold transition-colors ${entryPeriod === p2 ? 'bg-[#003e79] text-white' : 'text-[#6e6e73]'}`}>
+            {pShort(p2)}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
 
   const flashBg = flash === 'green' ? 'bg-emerald-500/20' : flash === 'red' ? 'bg-red-500/20' : '';
 
@@ -930,6 +959,23 @@ function ScoringPageInner() {
 
         {isIntermission && (
           <div className="space-y-3">
+            {/* The period just ended, but the sheet is never locked: record a
+                missed goal/penalty/shot before starting the next period */}
+            <div className="grid grid-cols-3 gap-3">
+              <button onClick={openGoal} disabled={posting}
+                className="py-4 rounded-2xl bg-emerald-600 text-white text-sm font-black active:bg-emerald-700 disabled:opacity-50">
+                ADD GOAL
+              </button>
+              <button onClick={openPenalty} disabled={posting}
+                className="py-4 rounded-2xl bg-amber-500 text-white text-sm font-black active:bg-amber-600 disabled:opacity-50">
+                ADD PENALTY
+              </button>
+              <button onClick={() => { setShotsPeriod(null); setModal('shots'); }} disabled={posting}
+                className="py-4 rounded-2xl bg-[#003e79] text-white text-sm font-black active:bg-[#002d5a] disabled:opacity-50">
+                SHOTS
+              </button>
+            </div>
+            <p className="text-center text-[11px] text-[#6e6e73] font-semibold">Missed something in the {periodLabel} period? Add it here, or tap any line on the sheet below to fix or remove it.</p>
             <button onClick={startPeriod} disabled={posting}
               className={`w-full py-5 rounded-full text-white text-2xl font-black disabled:opacity-50 ${period >= 3 ? 'bg-purple-600 active:bg-purple-700' : 'bg-emerald-600 active:bg-emerald-700'}`}>
               {period >= 3 ? 'START OVERTIME' : `START ${period === 1 ? '2ND' : '3RD'} PERIOD`}
@@ -1227,6 +1273,49 @@ function ScoringPageInner() {
         </>)}
       </div>
 
+      {/* SHOTS BAR - always-on clicker pinned to the bottom (GameSheet-style):
+          one tap per shot, counts toward the current period; tap a period
+          number to view/fix an earlier period's count */}
+      {canWrite() && !isScheduled && (
+        <div className="sticky bottom-0 z-40 mt-auto bg-[#003e79] border-t border-white/15 px-3 pt-1.5 pb-2 shadow-[0_-4px_12px_rgba(0,0,0,0.25)]">
+          <p className="text-center text-[9px] font-bold text-white/50 uppercase tracking-widest mb-0.5">
+            Shots on Goal · counting {pShort(shotsBarPeriod)}
+          </p>
+          {[{ name: game.home_team_name, id: game.home_team_id, tag: 'HOME' }, { name: game.away_team_name, id: game.away_team_id, tag: 'AWAY' }].map(team => {
+            const per = shotsMap[team.id] || {};
+            const total = entryPds.reduce((a, pn) => a + (per[pn] || 0), 0);
+            const cur = per[shotsBarPeriod] || 0;
+            return (
+              <div key={team.id} className="flex items-center gap-2 py-1">
+                <div className="w-20 sm:w-36 min-w-0">
+                  <p className="text-[11px] font-bold text-white truncate leading-tight">{team.name}</p>
+                  <p className="text-[8px] font-bold text-white/40">{team.tag}</p>
+                </div>
+                <div className="flex-1 flex items-center justify-center gap-1">
+                  {entryPds.map(pn => (
+                    <button key={pn} onClick={() => { setShotsPeriod(pn); setModal('shots'); }}
+                      className={`px-2 py-0.5 rounded-lg text-center ${pn === shotsBarPeriod ? 'bg-white/20' : 'active:bg-white/10'}`}>
+                      <span className="block text-[8px] font-bold text-white/50">{pShort(pn)}</span>
+                      <span className="block text-sm font-black tabular-nums text-white leading-tight">{per[pn] || 0}</span>
+                    </button>
+                  ))}
+                  <div className="px-2 py-0.5 text-center">
+                    <span className="block text-[8px] font-bold text-[#7dd3fc]">TOT</span>
+                    <span className="block text-sm font-black tabular-nums text-[#7dd3fc] leading-tight">{total}</span>
+                  </div>
+                </div>
+                <button onClick={() => { if (cur > 0) postShots(team.id, shotsBarPeriod, cur - 1); }}
+                  aria-label={`Remove shot, ${team.name}`}
+                  className="w-11 h-11 rounded-full bg-red-500 text-white text-xl font-black flex items-center justify-center active:bg-red-600 shrink-0">−</button>
+                <button onClick={() => postShots(team.id, shotsBarPeriod, cur + 1)}
+                  aria-label={`Add shot, ${team.name}`}
+                  className="w-11 h-11 rounded-full bg-emerald-500 text-white text-xl font-black flex items-center justify-center active:bg-emerald-600 shrink-0">+</button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
           </>)}
         </div>
       </div>
@@ -1247,6 +1336,7 @@ function ScoringPageInner() {
       {/* ==================== GOAL MODAL (with roster) ==================== */}
       {modal === 'goal' && (
         <FullScreenModal title="GOAL" onClose={() => setModal(null)}>
+          {renderEntryPeriodPills()}
           {goalStep === 'time' && (
             <ClockTimePicker label="Time of Goal"
               onConfirm={(t) => { setGoalTime(t); setGoalStep('team'); }}
@@ -1311,6 +1401,7 @@ function ScoringPageInner() {
       {/* ==================== PENALTY MODAL (with roster) ==================== */}
       {modal === 'penalty' && (
         <FullScreenModal title="PENALTY" onClose={() => setModal(null)}>
+          {renderEntryPeriodPills()}
           {penaltyStep === 'time' && (
             <ClockTimePicker label="Time of Penalty"
               onConfirm={(t) => { setPenaltyTime(t); setPenaltyStep('team'); }}
