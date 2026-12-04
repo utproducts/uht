@@ -1287,19 +1287,23 @@ function ScoringPageInner() {
             const cur = per[shotsBarPeriod] || 0;
             return (
               <div key={team.id} className="flex items-center gap-1.5 py-0.5">
-                <p className="w-20 sm:w-36 min-w-0 text-[10px] font-bold text-white truncate leading-tight">{team.name}</p>
-                <div className="flex-1 flex items-center justify-center gap-0.5">
+                <p className="flex-1 min-w-0 text-[10px] font-bold text-white truncate leading-tight">{team.name}</p>
+                <div className="hidden sm:flex items-center gap-0.5">
                   {entryPds.map(pn => (
                     <button key={pn} onClick={() => { setShotsPeriod(pn); setModal('shots'); }}
-                      className={`px-1.5 py-1 rounded text-[10px] font-bold tabular-nums ${pn === shotsBarPeriod ? 'bg-white/20 text-white' : 'text-white/55 active:bg-white/10'}`}>
+                      className="px-1.5 py-1 rounded text-[10px] font-bold tabular-nums text-white/55 active:bg-white/10">
                       {pShort(pn)} <span className="font-black text-white">{per[pn] || 0}</span>
                     </button>
                   ))}
-                  <span className="px-1.5 text-[10px] font-black tabular-nums text-[#7dd3fc]">TOT {total}</span>
                 </div>
+                <button onClick={() => { setShotsPeriod(null); setModal('shots'); }}
+                  className="px-1.5 py-1 rounded text-[10px] font-black tabular-nums text-[#7dd3fc] active:bg-white/10 shrink-0">
+                  TOT {total}
+                </button>
                 <button onClick={() => { if (cur > 0) postShots(team.id, shotsBarPeriod, cur - 1); }}
                   aria-label={`Remove shot, ${team.name}`}
                   className="w-8 h-8 rounded-full bg-red-500 text-white text-base font-black flex items-center justify-center active:bg-red-600 shrink-0">−</button>
+                <span className="w-7 text-center text-base font-black tabular-nums text-white shrink-0">{cur}</span>
                 <button onClick={() => postShots(team.id, shotsBarPeriod, cur + 1)}
                   aria-label={`Add shot, ${team.name}`}
                   className="w-8 h-8 rounded-full bg-emerald-500 text-white text-base font-black flex items-center justify-center active:bg-emerald-600 shrink-0">+</button>
