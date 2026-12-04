@@ -289,8 +289,8 @@ function ScoringPageInner() {
         try {
           const q = JSON.parse(localStorage.getItem(`uht_outbox_${gameId}`) || '[]');
           for (const ev of q) {
-            if (ev.eventType === 'goal' && ev.teamId === g.home_team_id) g = { ...g, home_score: (g.home_score || 0) + 1 };
-            else if (ev.eventType === 'goal' && ev.teamId === g.away_team_id) g = { ...g, away_score: (g.away_score || 0) + 1 };
+            if (ev.eventType === 'goal' && ev.teamId && ev.teamId === g.home_team_id) g = { ...g, home_score: (g.home_score || 0) + 1 };
+            else if (ev.eventType === 'goal' && ev.teamId && ev.teamId === g.away_team_id) g = { ...g, away_score: (g.away_score || 0) + 1 };
             else if (ev.eventType === 'game_start') g = { ...g, status: 'in_progress', period: Math.max(1, g.period || 0) };
             else if (ev.eventType === 'period_start' && ev.period) g = { ...g, status: 'in_progress', period: ev.period };
             else if (ev.eventType === 'period_end') g = { ...g, status: 'intermission' };
@@ -514,16 +514,20 @@ function ScoringPageInner() {
     shotsTimers.current[key] = setTimeout(async () => {
       const count = shotsPending.current[key];
       let ok = false;
+      let rejected = false;
       try {
         const res = await fetch(`${API_BASE}/scoring/games/${gameId}/shots`, {
           method: 'POST', headers: headers(), body: JSON.stringify({ teamId, period: period2, shotCount: count }),
         });
         ok = res.ok;
+        // 4xx = the server will never accept this write (bad team/auth) -
+        // retrying forever just hammers the API
+        rejected = !res.ok && res.status >= 400 && res.status < 500;
       } catch { /* retry below */ }
-      if (ok && shotsPending.current[key] === count) {
+      if ((ok || rejected) && shotsPending.current[key] === count) {
         delete shotsPending.current[key];
       } else if (!ok && shotsPending.current[key] === count) {
-        // Send failed and no newer tap since - retry with the same value
+        // Network failure and no newer tap since - retry with the same value
         shotsTimers.current[key] = setTimeout(() => postShots(teamId, period2, count), 4000);
       }
     }, 500);
@@ -569,7 +573,20 @@ function ScoringPageInner() {
   // Goal flow with roster - scorekeepers punch in the clock time FIRST,
   // while it's still on the board, then work out who touched the puck
   const resetGoal = () => { setGoalStep('time'); setGoalTeamId(''); setGoalJersey(''); setGoalAssist1(''); setGoalAssist2(''); setGoalTime(''); };
-  const openGoal = () => { resetGoal(); setEntryPeriod(Math.max(1, game?.period || 1)); setModal('goal'); };
+  // Placeholder sides (no team linked) have no team to credit - recording
+  // against them stores null team ids that tally into both columns
+  const unlinkedGame = () => {
+    if (game && (!game.home_team_id || !game.away_team_id)) {
+      setConfirmBox({
+        text: 'This game does not have its real teams linked yet - the names shown are schedule placeholders. Goals, penalties, and shots cannot be recorded until a director links the teams on the admin Schedule page.',
+        okLabel: 'OK', onOk: () => {},
+      });
+      return true;
+    }
+    return false;
+  };
+
+  const openGoal = () => { if (unlinkedGame()) return; resetGoal(); setEntryPeriod(Math.max(1, game?.period || 1)); setModal('goal'); };
 
   const submitGoal = async (time?: string, goalie?: string | null) => {
     await postEvent({
@@ -598,7 +615,7 @@ function ScoringPageInner() {
   // Penalty flow with roster - clock time first, then team/player/infraction;
   // picking the infraction submits with the time captured up front
   const resetPenalty = () => { setPenaltyStep('time'); setPenaltyTeamId(''); setPenaltyJersey('');  setPenaltyPick(null); setPenaltyTime(''); setPenaltySearch(''); };
-  const openPenalty = () => { resetPenalty(); setEntryPeriod(Math.max(1, game?.period || 1)); setModal('penalty'); };
+  const openPenalty = () => { if (unlinkedGame()) return; resetPenalty(); setEntryPeriod(Math.max(1, game?.period || 1)); setModal('penalty'); };
 
   const submitPenalty = (penalty: { code: string; name?: string; min: number }) => {
     setPenaltyPick(penalty);
@@ -933,7 +950,7 @@ function ScoringPageInner() {
                 className="py-5 rounded-2xl bg-amber-500 text-white text-base font-black active:bg-amber-600 disabled:opacity-50">
                 PENALTY
               </button>
-              <button onClick={() => { setShotsPeriod(null); setModal('shots'); }} disabled={posting}
+              <button onClick={() => { if (unlinkedGame()) return; setShotsPeriod(null); setModal('shots'); }} disabled={posting}
                 className="py-5 rounded-2xl bg-[#003e79] text-white text-base font-black active:bg-[#002d5a] disabled:opacity-50">
                 SHOTS
               </button>
@@ -970,7 +987,7 @@ function ScoringPageInner() {
                 className="py-4 rounded-2xl bg-amber-500 text-white text-sm font-black active:bg-amber-600 disabled:opacity-50">
                 ADD PENALTY
               </button>
-              <button onClick={() => { setShotsPeriod(null); setModal('shots'); }} disabled={posting}
+              <button onClick={() => { if (unlinkedGame()) return; setShotsPeriod(null); setModal('shots'); }} disabled={posting}
                 className="py-4 rounded-2xl bg-[#003e79] text-white text-sm font-black active:bg-[#002d5a] disabled:opacity-50">
                 SHOTS
               </button>
@@ -1015,7 +1032,7 @@ function ScoringPageInner() {
                 className="py-4 rounded-2xl bg-amber-500 text-white text-sm font-black active:bg-amber-600 disabled:opacity-50">
                 ADD PENALTY
               </button>
-              <button onClick={() => { setShotsPeriod(null); setModal('shots'); }} disabled={posting}
+              <button onClick={() => { if (unlinkedGame()) return; setShotsPeriod(null); setModal('shots'); }} disabled={posting}
                 className="py-4 rounded-2xl bg-[#003e79] text-white text-sm font-black active:bg-[#002d5a] disabled:opacity-50">
                 SHOTS
               </button>
@@ -1277,11 +1294,18 @@ function ScoringPageInner() {
           one tap per shot, counts toward the current period; tap a period
           number to view/fix an earlier period's count */}
       {canWrite() && !isScheduled && (
-        <div className="sticky bottom-0 z-40 mt-auto bg-[#003e79] border-t border-white/15 px-2 pt-0.5 pb-1 shadow-[0_-3px_8px_rgba(0,0,0,0.2)]">
+        <div className="sticky bottom-0 z-40 mt-auto bg-[#003e79] border-t border-white/15 pl-4 pr-4 pt-0.5 pb-2 shadow-[0_-3px_8px_rgba(0,0,0,0.2)]">
           <p className="text-center text-[8px] font-bold text-white/40 uppercase tracking-widest leading-none pt-0.5">
             Shots on Goal · {pShort(shotsBarPeriod)}
           </p>
-          {[{ name: game.home_team_name, id: game.home_team_id }, { name: game.away_team_name, id: game.away_team_id }].map(team => {
+          {(!game.home_team_id || !game.away_team_id) ? (
+            // A side without a linked team (placeholder label from the schedule)
+            // has nowhere to store shots - counting here would tally both rows
+            // into the same empty bucket
+            <p className="text-center text-[11px] font-semibold text-amber-300 py-1.5">
+              Shot counting is off for this game - the real teams have not been linked to it yet. A director can link them on the admin Schedule page.
+            </p>
+          ) : [{ name: game.home_team_name, id: game.home_team_id }, { name: game.away_team_name, id: game.away_team_id }].map(team => {
             const per = shotsMap[team.id] || {};
             const total = entryPds.reduce((a, pn) => a + (per[pn] || 0), 0);
             const cur = per[shotsBarPeriod] || 0;
@@ -1296,7 +1320,7 @@ function ScoringPageInner() {
                     </button>
                   ))}
                 </div>
-                <button onClick={() => { setShotsPeriod(null); setModal('shots'); }}
+                <button onClick={() => { if (unlinkedGame()) return; setShotsPeriod(null); setModal('shots'); }}
                   className="px-1.5 py-1 rounded text-[10px] font-black tabular-nums text-[#7dd3fc] active:bg-white/10 shrink-0">
                   TOT {total}
                 </button>
