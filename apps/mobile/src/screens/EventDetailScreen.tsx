@@ -313,6 +313,12 @@ export default function EventDetailScreen({
   const [ciStrokes, setCiStrokes] = useState<Stroke[]>([]);
   const [ciPadSize, setCiPadSize] = useState({ w: 0, h: 140 });
   const [ciSignError, setCiSignError] = useState('');
+  // Check-in gate: every Playing player needs a real jersey number (the
+  // roster seeds '0' when none is on file) and the starting goalie must be
+  // someone who is playing
+  const [ciNumError, setCiNumError] = useState('');
+  const jerseyOk = (j: any) => { const s = String(j ?? '').trim(); return /^\d{1,2}$/.test(s) && parseInt(s, 10) >= 1; };
+  const jerseyShown = (j: any) => { const s = String(j ?? '').trim(); return s === '' || s === '0' ? '' : s; };
   const openCheckinRoster = async (item: GameSlot, teamId: string, teamName: string) => {
     setCiSheet({ gameId: item.id as string, teamId, teamName, gameLabel: `${item.game_number ? `Game #${item.game_number} · ` : ''}${gameTimeLabel(item)}` });
     setCiLoading(true); setCiRoster([]);
@@ -329,7 +335,7 @@ export default function EventDetailScreen({
         setCiStep('roster');
         const prevName = j.data?.signoff?.coach_name || currentUser?.name || '';
         setCiSignName(prevName || '');
-        setCiStrokes([]); setCiSignError('');
+        setCiStrokes([]); setCiSignError(''); setCiNumError('');
       }
       else { Alert.alert('Could not load roster', j.error || 'Try again at the rink desk.'); setCiSheet(null); }
     } catch { Alert.alert('Could not load roster', 'Check your connection and try again.'); setCiSheet(null); }
@@ -339,12 +345,26 @@ export default function EventDetailScreen({
     if (!ciSheet) return;
     const drawn = ciStrokes.some(st => st.length > 1);
     if (!drawn) { setCiSignError('Please sign with your finger in the box'); return; }
+    // Final confirmation: wrong numbers on the official sheet are a real
+    // penalty risk, so the coach explicitly owns them before check-in
+    Alert.alert(
+      'Confirm your numbers',
+      'The jersey numbers on this roster go on the official scoresheet and must be accurate. Incorrect numbers can lead to a bench minor penalty.',
+      [
+        { text: 'Go Back', style: 'cancel' },
+        { text: 'Confirm & Check In', onPress: () => doCheckinSave() },
+      ]
+    );
+  };
+  const doCheckinSave = async () => {
+    if (!ciSheet) return;
     setCiSaving(true);
     try {
       const r = await authFetch(`/api/registrations/game-checkins/${ciSheet.gameId}/${ciSheet.teamId}/roster`, {
         method: 'PUT',
         body: JSON.stringify({
           statuses: ciRoster.map(pl => ({ lineup_id: pl.lineup_id, status: pl.status })),
+          numbers: ciRoster.filter(pl => jerseyOk(pl.jersey_number)).map(pl => ({ lineup_id: pl.lineup_id, jersey_number: String(pl.jersey_number).trim() })),
           starting_goalie_lineup_id: ciGoalie,
           signoff: {
             name: ciSignName.trim(),
@@ -2503,7 +2523,20 @@ export default function EventDetailScreen({
               <ScrollView style={{ maxHeight: 420 }}>
                 {ciRoster.map((pl, i) => (
                   <View key={pl.lineup_id} style={[styles.ciRow, i === ciRoster.length - 1 && { borderBottomWidth: 0 }]}>
-                    <Text style={styles.ciJersey} maxFontSizeMultiplier={1.2}>#{pl.jersey_number}</Text>
+                    <TextInput
+                      style={[styles.ciJerseyInput, !jerseyOk(pl.jersey_number) && pl.status === 'playing' && styles.ciJerseyInputBad]}
+                      value={jerseyShown(pl.jersey_number)}
+                      onChangeText={(t) => {
+                        const v = t.replace(/[^0-9]/g, '').slice(0, 2);
+                        setCiNumError('');
+                        setCiRoster(prev => prev.map(q => q.lineup_id === pl.lineup_id ? { ...q, jersey_number: v } : q));
+                      }}
+                      keyboardType="number-pad"
+                      placeholder="#"
+                      placeholderTextColor="#b91c1c"
+                      maxLength={2}
+                      maxFontSizeMultiplier={1.2}
+                    />
                     <Text style={styles.ciName} numberOfLines={1} maxFontSizeMultiplier={1.2}>{pl.first_name} {pl.last_name}</Text>
                     <View style={styles.ciPills}>
                       {(['playing', 'out', 'suspended'] as const).map(st => (
@@ -2536,7 +2569,7 @@ export default function EventDetailScreen({
                       activeOpacity={0.8}
                     >
                       <Text style={[styles.ciGoalieChipText, ciGoalie === pl.lineup_id && styles.ciGoalieChipTextOn]} maxFontSizeMultiplier={1.1}>
-                        {ciGoalie === pl.lineup_id ? '★ ' : ''}#{pl.jersey_number} {pl.last_name}{String(pl.position || '').toUpperCase() === 'G' ? ' (G)' : ''}
+                        {ciGoalie === pl.lineup_id ? '★ ' : ''}#{jerseyShown(pl.jersey_number) || '?'} {pl.last_name}{String(pl.position || '').toUpperCase() === 'G' ? ' (G)' : ''}
                       </Text>
                     </TouchableOpacity>
                   ))}
@@ -2546,12 +2579,29 @@ export default function EventDetailScreen({
             {ciGoalieError ? (
               <Text style={styles.ciGoalieErrorText} maxFontSizeMultiplier={1.2}>You must select a starting goalie</Text>
             ) : null}
+            {ciNumError ? (
+              <Text style={styles.ciGoalieErrorText} maxFontSizeMultiplier={1.2}>{ciNumError}</Text>
+            ) : null}
             {ciStep === 'roster' && ciRoster.length > 0 && (
               <TouchableOpacity
                 style={styles.ciSaveBtn}
                 disabled={ciSaving}
                 onPress={() => {
+                  // Every playing player needs a real number before the
+                  // sheet can be signed - list exactly who is missing one
+                  const missing = ciRoster.filter(pl => pl.status === 'playing' && !jerseyOk(pl.jersey_number));
+                  if (missing.length > 0) {
+                    setCiNumError(`Missing jersey number${missing.length > 1 ? 's' : ''}: ${missing.map(p => `${p.first_name || ''} ${p.last_name || ''}`.trim()).join(', ')}. Tap the number box next to each name to add it.`);
+                    return;
+                  }
                   if (!ciGoalie) { setCiGoalieError(true); return; }
+                  const g = ciRoster.find(pl => pl.lineup_id === ciGoalie);
+                  if (!g || g.status !== 'playing') {
+                    setCiGoalieError(true);
+                    setCiNumError('Your starting goalie is marked as not playing - pick a goalie who is in tonight.');
+                    return;
+                  }
+                  setCiNumError('');
                   setCiStep('sign');
                 }}
                 activeOpacity={0.85}
@@ -2627,6 +2677,8 @@ const styles = StyleSheet.create({
   ciEmpty: { fontSize: 13, color: '#5b6b83', ...fonts.semibold, textAlign: 'center', marginVertical: 24, lineHeight: 19 },
   ciRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 9, borderBottomWidth: 1, borderBottomColor: '#f0f2f5' },
   ciJersey: { width: 34, fontSize: 12.5, color: '#7a8699', ...fonts.bold },
+  ciJerseyInput: { width: 44, borderWidth: 1.5, borderColor: '#dde5ee', borderRadius: 8, paddingVertical: 5, paddingHorizontal: 4, textAlign: 'center', fontSize: 13.5, color: colors.navy, ...fonts.bold, backgroundColor: '#fafcff' },
+  ciJerseyInputBad: { borderColor: '#f87171', backgroundColor: '#fef2f2' },
   ciName: { flex: 1, minWidth: 0, fontSize: 13.5, color: colors.navy, ...fonts.semibold },
   ciPills: { flexDirection: 'row', gap: 4 },
   ciPill: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6, backgroundColor: '#eef2f7' },

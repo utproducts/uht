@@ -629,11 +629,16 @@ registrationRoutes.put('/game-checkins/:gameId/:teamId/roster', authMiddleware, 
     lineup_id: z.string().min(1),
     status: z.enum(['playing', 'out', 'suspended']),
   })).max(60),
+  // Jersey fixes made at check-in (numbers must be on the sheet and accurate)
+  numbers: z.array(z.object({
+    lineup_id: z.string().min(1),
+    jersey_number: z.string().regex(/^\d{1,2}$/),
+  })).max(60).optional(),
   starting_goalie_lineup_id: z.string().nullable().optional(),
   signoff: z.object({ name: z.string().min(2).max(80), signature: z.string().max(200000).nullable().optional() }).optional(),
 })), async (c) => {
   const { gameId, teamId } = c.req.param();
-  const { statuses, starting_goalie_lineup_id, signoff } = c.req.valid('json');
+  const { statuses, numbers, starting_goalie_lineup_id, signoff } = c.req.valid('json');
   const user = c.get('user');
   const db = c.env.DB;
   const game = await db.prepare('SELECT id, home_team_id, away_team_id FROM games WHERE id = ?').bind(gameId).first<any>();
@@ -647,6 +652,14 @@ registrationRoutes.put('/game-checkins/:gameId/:teamId/roster', authMiddleware, 
     await db.prepare(
       "UPDATE game_lineups SET status = ?, is_scratched = ? WHERE id = ? AND game_id = ? AND team_id = ?"
     ).bind(s.status, s.status === 'playing' ? 0 : 1, s.lineup_id, gameId, teamId).run();
+  }
+  for (const n of numbers || []) {
+    if (parseInt(n.jersey_number, 10) < 1) continue; // '0' is the no-number placeholder, never store it as a fix
+    await db.prepare('UPDATE game_lineups SET jersey_number = ? WHERE id = ? AND game_id = ? AND team_id = ?')
+      .bind(n.jersey_number, n.lineup_id, gameId, teamId).run();
+    // Keep the team roster in step so the next game seeds the right number
+    await db.prepare('UPDATE players SET jersey_number = ? WHERE id = (SELECT player_id FROM game_lineups WHERE id = ? AND game_id = ? AND team_id = ?)')
+      .bind(n.jersey_number, n.lineup_id, gameId, teamId).run().catch(() => {});
   }
   if (starting_goalie_lineup_id !== undefined) {
     await db.prepare('UPDATE game_lineups SET is_starting_goalie = 0 WHERE game_id = ? AND team_id = ?').bind(gameId, teamId).run();
