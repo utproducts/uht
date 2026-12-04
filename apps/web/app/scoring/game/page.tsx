@@ -1294,7 +1294,7 @@ function ScoringPageInner() {
           one tap per shot, counts toward the current period; tap a period
           number to view/fix an earlier period's count */}
       {canWrite() && !isScheduled && (
-        <div className="sticky bottom-0 z-40 mt-auto bg-[#003e79] border-t border-white/15 pl-4 pr-4 pt-0.5 pb-2 shadow-[0_-3px_8px_rgba(0,0,0,0.2)]">
+        <div className="sticky bottom-0 z-40 mt-auto bg-[#003e79] border-t border-white/15 pl-4 pr-7 pt-0.5 pb-3 shadow-[0_-3px_8px_rgba(0,0,0,0.2)]">
           <p className="text-center text-[8px] font-bold text-white/40 uppercase tracking-widest leading-none pt-0.5">
             Shots on Goal · {pShort(shotsBarPeriod)}
           </p>
