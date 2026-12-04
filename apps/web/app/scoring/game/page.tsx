@@ -1277,39 +1277,32 @@ function ScoringPageInner() {
           one tap per shot, counts toward the current period; tap a period
           number to view/fix an earlier period's count */}
       {canWrite() && !isScheduled && (
-        <div className="sticky bottom-0 z-40 mt-auto bg-[#003e79] border-t border-white/15 px-3 pt-1.5 pb-2 shadow-[0_-4px_12px_rgba(0,0,0,0.25)]">
-          <p className="text-center text-[9px] font-bold text-white/50 uppercase tracking-widest mb-0.5">
-            Shots on Goal · counting {pShort(shotsBarPeriod)}
+        <div className="sticky bottom-0 z-40 mt-auto bg-[#003e79] border-t border-white/15 px-2 pt-0.5 pb-1 shadow-[0_-3px_8px_rgba(0,0,0,0.2)]">
+          <p className="text-center text-[8px] font-bold text-white/40 uppercase tracking-widest leading-none pt-0.5">
+            Shots on Goal · {pShort(shotsBarPeriod)}
           </p>
-          {[{ name: game.home_team_name, id: game.home_team_id, tag: 'HOME' }, { name: game.away_team_name, id: game.away_team_id, tag: 'AWAY' }].map(team => {
+          {[{ name: game.home_team_name, id: game.home_team_id }, { name: game.away_team_name, id: game.away_team_id }].map(team => {
             const per = shotsMap[team.id] || {};
             const total = entryPds.reduce((a, pn) => a + (per[pn] || 0), 0);
             const cur = per[shotsBarPeriod] || 0;
             return (
-              <div key={team.id} className="flex items-center gap-2 py-1">
-                <div className="w-20 sm:w-36 min-w-0">
-                  <p className="text-[11px] font-bold text-white truncate leading-tight">{team.name}</p>
-                  <p className="text-[8px] font-bold text-white/40">{team.tag}</p>
-                </div>
-                <div className="flex-1 flex items-center justify-center gap-1">
+              <div key={team.id} className="flex items-center gap-1.5 py-0.5">
+                <p className="w-20 sm:w-36 min-w-0 text-[10px] font-bold text-white truncate leading-tight">{team.name}</p>
+                <div className="flex-1 flex items-center justify-center gap-0.5">
                   {entryPds.map(pn => (
                     <button key={pn} onClick={() => { setShotsPeriod(pn); setModal('shots'); }}
-                      className={`px-2 py-0.5 rounded-lg text-center ${pn === shotsBarPeriod ? 'bg-white/20' : 'active:bg-white/10'}`}>
-                      <span className="block text-[8px] font-bold text-white/50">{pShort(pn)}</span>
-                      <span className="block text-sm font-black tabular-nums text-white leading-tight">{per[pn] || 0}</span>
+                      className={`px-1.5 py-1 rounded text-[10px] font-bold tabular-nums ${pn === shotsBarPeriod ? 'bg-white/20 text-white' : 'text-white/55 active:bg-white/10'}`}>
+                      {pShort(pn)} <span className="font-black text-white">{per[pn] || 0}</span>
                     </button>
                   ))}
-                  <div className="px-2 py-0.5 text-center">
-                    <span className="block text-[8px] font-bold text-[#7dd3fc]">TOT</span>
-                    <span className="block text-sm font-black tabular-nums text-[#7dd3fc] leading-tight">{total}</span>
-                  </div>
+                  <span className="px-1.5 text-[10px] font-black tabular-nums text-[#7dd3fc]">TOT {total}</span>
                 </div>
                 <button onClick={() => { if (cur > 0) postShots(team.id, shotsBarPeriod, cur - 1); }}
                   aria-label={`Remove shot, ${team.name}`}
-                  className="w-11 h-11 rounded-full bg-red-500 text-white text-xl font-black flex items-center justify-center active:bg-red-600 shrink-0">−</button>
+                  className="w-8 h-8 rounded-full bg-red-500 text-white text-base font-black flex items-center justify-center active:bg-red-600 shrink-0">−</button>
                 <button onClick={() => postShots(team.id, shotsBarPeriod, cur + 1)}
                   aria-label={`Add shot, ${team.name}`}
-                  className="w-11 h-11 rounded-full bg-emerald-500 text-white text-xl font-black flex items-center justify-center active:bg-emerald-600 shrink-0">+</button>
+                  className="w-8 h-8 rounded-full bg-emerald-500 text-white text-base font-black flex items-center justify-center active:bg-emerald-600 shrink-0">+</button>
               </div>
             );
           })}
