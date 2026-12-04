@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>UHT General Rules &amp; Information</title>
+<!--
+  MASTER SOURCE for the General Rules & Information sheet served at
+  ultimatetournaments.com/rules/<event>. Edit this file, regenerate the
+  PDF with headless Chrome, and upload to every upcoming event's
+  event-rules/<eventId>.pdf key in R2 (verify each upload by md5):
+
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
+    --headless=new --disable-gpu --no-pdf-header-footer \
+    --print-to-pdf=uht-general-rules.pdf \
+    "file:///.../docs/rules-sheet/uht-general-rules.html"
+
+  The logo is embedded below as LOGO_DATA_URI (replaced at build time by
+  build.sh in this folder, which inlines uht-logo.png).
+-->
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { background: #fff; }
+  body { font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; color: #1d2b3d; }
+  @page { size: letter; margin: 0; }
+  .page { width: 8.5in; height: 11in; position: relative; overflow: hidden; page-break-after: always; background: #fff; }
+  .page:last-child { page-break-after: auto; }
+
+  /* ---------- page 1 header band ---------- */
+  .band { background: linear-gradient(90deg, #11305d 0%, #1c4a7e 60%, #2b659c 100%); border-bottom: 4px solid #ceb04e; padding: 0.32in 0.68in 0.3in; display: flex; align-items: center; gap: 0.3in; }
+  .band img { width: 1.55in; height: auto; }
+  .band .kicker { color: #7fb8e8; font-size: 10.5pt; font-weight: 700; letter-spacing: 0.32em; margin-bottom: 6pt; }
+  .band h1 { color: #fff; font-size: 26pt; font-weight: 700; letter-spacing: 0.01em; }
+  .band .sub { color: #c7d9ec; font-size: 10.5pt; margin-top: 5pt; }
+
+  /* ---------- page 2 slim band ---------- */
+  .band2 { background: #0f2c57; border-bottom: 4px solid #ceb04e; padding: 0.22in 0.68in; display: flex; align-items: center; justify-content: space-between; }
+  .band2 .t { color: #fff; font-size: 12.5pt; font-weight: 700; letter-spacing: 0.22em; }
+  .band2 img { width: 0.62in; height: auto; }
+
+  .content { padding: 0.26in 0.68in 0; }
+
+  h2 { color: #1c4a7e; font-size: 11.5pt; font-weight: 700; letter-spacing: 0.22em; margin: 0.16in 0 0.055in; }
+  .rule { border: 0; border-top: 2.5px solid #ceb04e; margin-bottom: 0.11in; }
+
+  ul.b { list-style: none; }
+  ul.b li { position: relative; padding-left: 0.26in; margin-bottom: 6pt; font-size: 13px; line-height: 1.42; }
+  ul.b li::before { content: ""; position: absolute; left: 2pt; top: 4.6pt; width: 5.2pt; height: 5.2pt; background: #1c4a7e; border-radius: 1.2pt; }
+  ul.b li.sub { margin-left: 0.26in; }
+  ul.b li.sub::before { width: 4.4pt; height: 4.4pt; background: #35598a; }
+  b.lead { color: #003e79; }
+
+  .callout { background: #faefee; border-left: 4px solid #b14434; border-radius: 4px; padding: 9pt 14pt; font-size: 13.5px; margin: 0.1in 0 0.04in; }
+  .callout b { color: #1d2b3d; }
+  .callout-gold { background: #fcf6e5; border-left: 4px solid #ceb04e; border-radius: 4px; padding: 9pt 14pt; font-size: 13px; margin-top: 0.14in; line-height: 1.45; }
+
+  .tables { display: flex; gap: 0.3in; margin: 0.04in 0 0.1in; }
+  table { border-collapse: collapse; font-size: 12.8px; }
+  table.t1 { width: 3.45in; }
+  table.t2 { width: 3.45in; }
+  th { background: #173d75; color: #fff; font-size: 11.6px; letter-spacing: 0.08em; text-align: left; padding: 7pt 10pt; }
+  td { padding: 6.2pt 10pt; }
+  tbody tr:nth-child(even) { background: #f3f6fa; }
+  tbody tr:nth-child(odd) { background: #fff; }
+
+  ol.l { list-style: none; counter-reset: itm; }
+  ol.l li { counter-increment: itm; position: relative; padding-left: 0.3in; margin-bottom: 6.5pt; font-size: 13px; line-height: 1.42; }
+  ol.l li::before { content: counter(itm, lower-alpha) "."; position: absolute; left: 2pt; color: #c08a2d; font-weight: 700; }
+
+  p.body { font-size: 13px; line-height: 1.45; margin-bottom: 8pt; }
+
+  .p2 .content { padding-top: 0.2in; }
+  .p2 h2 { margin-top: 0.1in; }
+  .p2 ul.b li, .p2 ol.l li, .p2 p.body { font-size: 12.6px; line-height: 1.34; }
+  .p2 ul.b li { margin-bottom: 4pt; }
+  .p2 ol.l li { margin-bottom: 3.5pt; }
+  .p2 .band2 { padding: 0.17in 0.68in; }
+  .p2 .callout-gold { margin-top: 0.07in; padding: 7pt 14pt; }
+
+  .footer { position: absolute; left: 0; right: 0; bottom: 0; background: #0f2c57; color: #c7d9ec; font-size: 9.3pt; padding: 10pt 0.68in; display: flex; justify-content: space-between; }
+  .footer b { color: #fff; }
+</style>
+</head>
+<body>
+
+<!-- ============================== PAGE 1 ============================== -->
+<div class="page">
+  <div class="band">
+    <img src="LOGO_DATA_URI" alt="UHT logo">
+    <div>
+      <div class="kicker">ULTIMATE HOCKEY TOURNAMENTS</div>
+      <h1>General Rules &amp; Information</h1>
+      <div class="sub">Official tournament rules &middot; ultimatetournaments.com</div>
+    </div>
+  </div>
+
+  <div class="content">
+    <h2>RULES OF PLAY</h2>
+    <hr class="rule">
+    <ul class="b">
+      <li><b class="lead">Mites</b> play local AAU rules.</li>
+      <li><b class="lead">Squirt through Bantam</b> age levels play USA Hockey rules.</li>
+      <li><b class="lead">Midget ages</b> follow High School rules.</li>
+      <li class="sub"><b class="lead">Midget only:</b> Tag-up offsides, and teams can ice the puck on the penalty kill.</li>
+      <li>All players must wear numbered uniforms in the proper team colors.</li>
+      <li>The <b class="lead">home team wears white</b> or a light-colored jersey; the <b class="lead">visiting team wears dark</b>.</li>
+      <li>Teams must bring their own pucks for warmups.</li>
+      <li>Each team provides a <b class="lead">penalty box attendant</b> for each game. This volunteer becomes an off-ice official, must remain neutral, and helps the on-ice officials if needed.</li>
+    </ul>
+
+    <div class="callout"><b>Neck guards are required.</b> All players must wear neck guards on the ice at all times.</div>
+
+    <h2>PLAYING TIME &amp; PENALTY MINUTES</h2>
+    <hr class="rule">
+    <div class="tables">
+      <table class="t1">
+        <thead><tr><th>AGE LEVEL</th><th>STOP-TIME PERIODS</th></tr></thead>
+        <tbody>
+          <tr><td>Mite</td><td>11 minutes</td></tr>
+          <tr><td>Squirt</td><td>12 minutes</td></tr>
+          <tr><td>Pee Wee</td><td>12 minutes</td></tr>
+          <tr><td>Bantam</td><td>13 minutes</td></tr>
+          <tr><td>Midget</td><td>14 minutes</td></tr>
+        </tbody>
+      </table>
+      <table class="t2">
+        <thead><tr><th>PENALTY</th><th>MITE&ndash;PEE WEE</th><th>BANTAM&ndash;MIDGET</th></tr></thead>
+        <tbody>
+          <tr><td>Minor</td><td>1:30</td><td>2:00</td></tr>
+          <tr><td>Major</td><td>5:00</td><td>5:00</td></tr>
+          <tr><td>Misconduct</td><td>6:00</td><td>10:00</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <ul class="b">
+      <li><b class="lead">Running clock:</b> In the third period, the clock will run continuously whenever either team leads by five or more goals. Stop time will resume if the lead drops below five goals.</li>
+      <li><b class="lead">Timeouts:</b> none in round-robin play; one per game in consolation and championship games.</li>
+    </ul>
+
+    <h2>STARTING TIME &amp; WARM-UP</h2>
+    <hr class="rule">
+    <ul class="b">
+      <li>Teams should be ready to enter the ice up to <b class="lead">15 minutes before</b> the scheduled start time. If the tournament is running ahead of schedule, teams are expected to be ready to play.</li>
+      <li>Warm-up time is <b class="lead">three minutes</b>.</li>
+    </ul>
+  </div>
+
+  <div class="footer"><span><b>Ultimate Hockey Tournaments</b> &middot; General Rules &amp; Information</span><span>Page 1 of 2</span></div>
+</div>
+
+<!-- ============================== PAGE 2 ============================== -->
+<div class="page p2">
+  <div class="band2">
+    <span class="t">GENERAL RULES &amp; INFORMATION</span>
+    <img src="LOGO_DATA_URI" alt="UHT logo">
+  </div>
+
+  <div class="content">
+    <h2>CONDUCT &amp; DISCIPLINE</h2>
+    <hr class="rule">
+    <ul class="b">
+      <li><b class="lead">Zero Tolerance</b> &nbsp;&mdash;&nbsp; Referees strictly enforce zero tolerance rules. The Ultimate Tournaments committee reserves the right to remove from the arena any player, coach, or spectator who violates USA Hockey / AAU zero tolerance policies.</li>
+      <li><b class="lead">Game Misconduct</b> &nbsp;&mdash;&nbsp; Any player or coach receiving a game misconduct penalty is suspended for the next tournament game.</li>
+      <li><b class="lead">Fighting</b> &nbsp;&mdash;&nbsp; Players receiving major penalties for fighting are immediately suspended for the next tournament game, and may face additional suspensions from their home governing bodies.</li>
+      <li><b class="lead">Match Penalty</b> &nbsp;&mdash;&nbsp; Any player, coach, or manager who receives a match penalty is suspended immediately for the remainder of the tournament, and will not be welcomed at future Ultimate Tournaments events.</li>
+      <li><b class="lead">Game Suspensions</b> &nbsp;&mdash;&nbsp; Suspensions resulting from game or gross misconducts, or any other circumstances mandated by USA Hockey or tournament rules, will not be overturned by the Tournament Director or committee under any circumstances. Players, coaches, and parents should always be fully aware of the potential consequences of their actions.</li>
+      <li><b class="lead">Protests</b> &nbsp;&mdash;&nbsp; Protests on rule interpretations are reviewed by the tournament director within one hour of a completed game, and must be submitted in writing citing the specific rule from the current USA Hockey rulebook. Protests of referee judgment calls will not be considered. Decisions of the tournament committee are final.</li>
+    </ul>
+
+    <h2>GAME POINTS</h2>
+    <hr class="rule">
+    <ol class="l">
+      <li>Two points for a win</li>
+      <li>One point for a tie</li>
+      <li>Zero points for a loss</li>
+    </ol>
+
+    <h2>TOURNAMENT STANDINGS &amp; TIEBREAKERS</h2>
+    <hr class="rule">
+    <p class="body">Standings are compiled by the tournament director and staff and posted at the rinks and in the UHT app. Teams are ranked within their division by total points. Ties in the standings are broken in this order:</p>
+    <ol class="l">
+      <li>Head-to-head competition (with 3 or more teams tied, head-to-head is skipped)</li>
+      <li>Most wins</li>
+      <li>Goal differential (maximum of 5 goals counted per game)</li>
+      <li>Fewest goals against</li>
+      <li>Fewest penalty minutes</li>
+      <li>Coin toss</li>
+    </ol>
+
+    <h2>TIE GAMES &amp; OVERTIME</h2>
+    <hr class="rule">
+    <p class="body">Each team receives one point for a round-robin game tied at the end of regulation. There is no overtime for 3rd-place games. If a <b class="lead">semi-final or championship game</b> ends in a tie:</p>
+    <ol class="l">
+      <li>5-minute sudden-death overtime period (4-on-4, plus goalies)</li>
+      <li>Shootout &nbsp;&mdash;&nbsp; 3 players per team, each shoots once; most goals wins</li>
+      <li>If still tied, sudden-death shootout until a winner is decided. Each team continues through its roster until every player has shot; if still undecided, players shoot again in the same order.</li>
+    </ol>
+
+    <div class="callout-gold"><b>Live scores, schedules &amp; standings:</b> get the UHT app &mdash; search <b>&ldquo;Ultimate Hockey Tournaments&rdquo;</b> in the App Store or Google Play.</div>
+  </div>
+
+  <div class="footer"><span><b>Ultimate Hockey Tournaments</b> &middot; ultimatetournaments.com</span><span>Page 2 of 2</span></div>
+</div>
+
+</body>
+</html>
