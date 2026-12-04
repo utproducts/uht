@@ -27,7 +27,7 @@ const SYSTEM_PROMPT = `You are the AI assistant for Ultimate Hockey Tournaments 
 - Tournaments typically run Friday through Sunday
 - Teams are guaranteed 3-4 games (pool play + bracket/playoffs)
 - Pool play determines seeding for the bracket round
-- Games follow USA Hockey rules with certified officials
+- Rules of play by age level: Mites play local AAU rules; Squirt through Bantam play USA Hockey rules; Midget ages follow High School rules. All games use certified officials
 - Live scoring is available on the website during events
 
 ## Pricing
