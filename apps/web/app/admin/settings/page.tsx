@@ -3,6 +3,17 @@ import { useState, useEffect, useCallback } from 'react';
 
 const API = 'https://uht.chad-157.workers.dev/api';
 
+// Writes require an admin token - without it the worker returns 401 and
+// adds/edits/deletes silently do nothing.
+function adminHeaders(): Record<string, string> {
+  const h: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (typeof window !== 'undefined') {
+    const token = localStorage.getItem('uht_token');
+    if (token) h['Authorization'] = `Bearer ${token}`;
+  }
+  return h;
+}
+
 interface LookupValue {
   id: string;
   category: string;
@@ -40,6 +51,8 @@ function StateDivisionsPanel() {
   const [newLevel, setNewLevel] = useState('');
   const [adding, setAdding] = useState(false);
   const [statesWithLevels, setStatesWithLevels] = useState<string[]>([]);
+  const [groupAdd, setGroupAdd] = useState<{ state: string; value: string } | null>(null);
+  const [editing, setEditing] = useState<{ id: string; value: string } | null>(null);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -56,29 +69,58 @@ function StateDivisionsPanel() {
 
   useEffect(() => { loadAll(); }, [loadAll]);
 
+  const addLevel = async (state: string, name: string, sortOrder: number) => {
+    const res = await fetch(`${API}/lookups/state-divisions`, {
+      method: 'POST',
+      headers: adminHeaders(),
+      body: JSON.stringify({ state, levelName: name.trim(), sortOrder }),
+    });
+    const json = await res.json();
+    if (!json.success) throw new Error(json.error || 'Failed to add');
+  };
+
   const handleAdd = async () => {
     if (!newLevel.trim() || !selectedState) return;
     setAdding(true);
     try {
-      const res = await fetch(`${API}/lookups/state-divisions`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ state: selectedState, levelName: newLevel.trim(), sortOrder: levels.length }),
+      await addLevel(selectedState, newLevel, levels.filter(l => l.state === selectedState).length);
+      setNewLevel('');
+      await loadAll();
+    } catch (e: any) { alert(e?.message || 'Failed to add'); }
+    setAdding(false);
+  };
+
+  const handleGroupAdd = async () => {
+    if (!groupAdd || !groupAdd.value.trim()) return;
+    setAdding(true);
+    try {
+      await addLevel(groupAdd.state, groupAdd.value, levels.filter(l => l.state === groupAdd.state).length);
+      setGroupAdd({ state: groupAdd.state, value: '' });
+      await loadAll();
+    } catch (e: any) { alert(e?.message || 'Failed to add'); }
+    setAdding(false);
+  };
+
+  const handleRename = async () => {
+    if (!editing || !editing.value.trim()) return;
+    try {
+      const res = await fetch(`${API}/lookups/state-divisions/${editing.id}`, {
+        method: 'PUT',
+        headers: adminHeaders(),
+        body: JSON.stringify({ levelName: editing.value.trim() }),
       });
       const json = await res.json();
-      if (json.success) {
-        setNewLevel('');
-        await loadAll();
-      } else {
-        alert(json.error || 'Failed to add');
-      }
-    } catch (_) { alert('Failed to add'); }
-    setAdding(false);
+      if (!json.success) { alert(json.error || 'Failed to update'); return; }
+      setEditing(null);
+      await loadAll();
+    } catch (_) { alert('Failed to update'); }
   };
 
   const handleDelete = async (id: string, name: string) => {
     if (!confirm(`Delete "${name}"?`)) return;
-    await fetch(`${API}/lookups/state-divisions/${id}`, { method: 'DELETE' });
+    const res = await fetch(`${API}/lookups/state-divisions/${id}`, { method: 'DELETE', headers: adminHeaders() });
+    const json = await res.json().catch(() => ({}));
+    if (!(json as any).success) alert((json as any).error || 'Failed to delete');
     await loadAll();
   };
 
@@ -142,12 +184,56 @@ function StateDivisionsPanel() {
             <div key={state} className="border border-[#e8e8ed] rounded-xl overflow-hidden">
               <div className="bg-[#fafafa] px-4 py-2.5 border-b border-[#e8e8ed] flex items-center justify-between">
                 <span className="text-sm font-bold text-[#1d1d1f]">{state}</span>
-                <span className="text-xs text-[#86868b]">{items.length} levels</span>
+                <div className="flex items-center gap-3">
+                  <span className="text-xs text-[#86868b]">{items.length} levels</span>
+                  <button onClick={() => setGroupAdd(groupAdd?.state === state ? null : { state, value: '' })}
+                    className="text-xs font-bold text-[#003e79] hover:underline">
+                    {groupAdd?.state === state ? 'Cancel' : '+ Add Level'}
+                  </button>
+                </div>
               </div>
+              {groupAdd?.state === state && (
+                <div className="flex gap-2 px-4 py-2.5 bg-[#f0f7ff] border-b border-[#e8e8ed]">
+                  <input
+                    type="text"
+                    value={groupAdd.value}
+                    autoFocus
+                    onChange={e => setGroupAdd({ state, value: e.target.value })}
+                    onKeyDown={e => e.key === 'Enter' && handleGroupAdd()}
+                    placeholder={`New division level for ${state}... (e.g., AA, Tier 1)`}
+                    className="flex-1 px-3 py-2 rounded-lg border border-[#e8e8ed] text-sm focus:outline-none focus:ring-2 focus:ring-[#00ccff]/30"
+                  />
+                  <button onClick={handleGroupAdd} disabled={!groupAdd.value.trim() || adding}
+                    className="px-4 py-2 rounded-lg bg-[#00ccff] text-white text-xs font-semibold hover:bg-[#00b8e6] disabled:bg-[#e8e8ed] disabled:text-[#86868b] transition">
+                    {adding ? '...' : 'Add'}
+                  </button>
+                </div>
+              )}
               <div className="divide-y divide-[#f0f0f0]">
                 {items.map(item => (
                   <div key={item.id} className="flex items-center gap-3 px-4 py-2.5 hover:bg-[#fafafa] transition">
-                    <span className="flex-1 text-sm font-medium text-[#1d1d1f]">{item.level_name}</span>
+                    {editing?.id === item.id ? (
+                      <div className="flex-1 flex gap-2">
+                        <input
+                          type="text"
+                          value={editing.value}
+                          autoFocus
+                          onChange={e => setEditing({ id: item.id, value: e.target.value })}
+                          onKeyDown={e => { if (e.key === 'Enter') handleRename(); if (e.key === 'Escape') setEditing(null); }}
+                          className="flex-1 px-3 py-1.5 rounded-lg border border-[#00ccff] text-sm focus:outline-none focus:ring-2 focus:ring-[#00ccff]/30"
+                        />
+                        <button onClick={handleRename} className="px-3 py-1.5 rounded-lg bg-[#00ccff] text-white text-xs font-semibold hover:bg-[#00b8e6]">Save</button>
+                        <button onClick={() => setEditing(null)} className="px-3 py-1.5 rounded-lg bg-[#fafafa] text-[#86868b] text-xs font-semibold hover:bg-[#e8e8ed]">Cancel</button>
+                      </div>
+                    ) : (
+                      <span
+                        className="flex-1 text-sm font-medium text-[#1d1d1f] cursor-pointer hover:text-[#00ccff] transition-colors"
+                        onClick={() => setEditing({ id: item.id, value: item.level_name })}
+                        title="Click to edit"
+                      >
+                        {item.level_name}
+                      </span>
+                    )}
                     <button onClick={() => handleDelete(item.id, item.level_name)}
                       className="p-1 rounded text-[#c8c8cd] hover:text-red-500 hover:bg-red-50 transition" title="Delete">
                       <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
@@ -196,11 +282,13 @@ export default function AdminSettingsPage() {
     if (!newValue.trim()) return;
     setAdding(true);
     try {
-      await fetch(`${API}/lookups`, {
+      const res = await fetch(`${API}/lookups`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: adminHeaders(),
         body: JSON.stringify({ category: activeTab, value: newValue.trim() }),
       });
+      const json = await res.json() as any;
+      if (!json.success) { alert(json.error || 'Failed to add. Please try again.'); setAdding(false); return; }
       setNewValue('');
       await loadLookups();
     } catch (err) {
@@ -214,7 +302,7 @@ export default function AdminSettingsPage() {
     try {
       await fetch(`${API}/lookups/${id}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: adminHeaders(),
         body: JSON.stringify({ value: editValue.trim() }),
       });
       setEditId(null);
@@ -229,7 +317,7 @@ export default function AdminSettingsPage() {
     try {
       await fetch(`${API}/lookups/${item.id}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: adminHeaders(),
         body: JSON.stringify({ isActive: !item.is_active }),
       });
       await loadLookups();
@@ -241,7 +329,7 @@ export default function AdminSettingsPage() {
   const handleDelete = async (item: LookupValue) => {
     if (!confirm(`Permanently delete "${item.value}"? This cannot be undone. If teams reference this value, consider deactivating instead.`)) return;
     try {
-      await fetch(`${API}/lookups/${item.id}`, { method: 'DELETE' });
+      await fetch(`${API}/lookups/${item.id}`, { method: 'DELETE', headers: adminHeaders() });
       await loadLookups();
     } catch (err) {
       alert('Failed to delete. Please try again.');
@@ -261,12 +349,12 @@ export default function AdminSettingsPage() {
       await Promise.all([
         fetch(`${API}/lookups/${current.id}`, {
           method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
+          headers: adminHeaders(),
           body: JSON.stringify({ sortOrder: swap.sort_order }),
         }),
         fetch(`${API}/lookups/${swap.id}`, {
           method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
+          headers: adminHeaders(),
           body: JSON.stringify({ sortOrder: current.sort_order }),
         }),
       ]);

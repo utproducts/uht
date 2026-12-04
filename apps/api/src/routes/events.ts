@@ -2686,6 +2686,12 @@ const updateHotelSchema = z.object({
   image_url: z.string().nullable().optional(),
   booking_cutoff_date: z.string().nullable().optional(),
   important_notes: z.string().nullable().optional(),
+  // Hotel rep - zod strips unknown keys, so leaving these out meant rep
+  // edits silently never saved
+  contact_name: z.string().nullable().optional(),
+  contact_email: z.string().nullable().optional(),
+  contact_phone: z.string().nullable().optional(),
+  contact_title: z.string().nullable().optional(),
 });
 
 eventRoutes.patch('/admin/event-hotels/:id', authMiddleware, requireRole('admin', 'director'), zValidator('json', updateHotelSchema), async (c) => {

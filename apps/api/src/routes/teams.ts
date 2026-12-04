@@ -418,6 +418,38 @@ teamRoutes.delete('/admin/:teamId/staff/:userId', authMiddleware, requireRole('a
   return c.json({ success: true });
 });
 
+// ==================
+// ADMIN: Events a team is registered for (both registration tables)
+// ==================
+teamRoutes.get('/admin/:teamId/events', authMiddleware, requireRole('admin', 'director'), async (c) => {
+  const db = c.env.DB;
+  const teamId = c.req.param('teamId');
+
+  const norm = await db.prepare(`
+    SELECT e.id as event_id, e.name as event_name, e.start_date, e.end_date,
+           e.city, e.state, r.status, ed.age_group, ed.division_level
+    FROM registrations r
+    JOIN events e ON e.id = r.event_id
+    LEFT JOIN event_divisions ed ON ed.id = r.event_division_id
+    WHERE r.team_id = ?
+  `).bind(teamId).all();
+
+  const legacy = await db.prepare(`
+    SELECT e.id as event_id, e.name as event_name, e.start_date, e.end_date,
+           e.city, e.state, er.status, er.age_group, er.division as division_level
+    FROM event_registrations er
+    JOIN events e ON e.id = er.event_id
+    WHERE er.team_id = ?
+  `).bind(teamId).all();
+
+  const byEvent = new Map<string, any>();
+  for (const row of [...(norm.results || []), ...(legacy.results || [])] as any[]) {
+    if (!byEvent.has(row.event_id)) byEvent.set(row.event_id, row);
+  }
+  const events = [...byEvent.values()].sort((a, b) => String(b.start_date || '').localeCompare(String(a.start_date || '')));
+  return c.json({ success: true, data: events });
+});
+
 teamRoutes.get('/admin/team-roster/:teamId', authMiddleware, requireRole('admin', 'director'), async (c) => {
   const db = c.env.DB;
   const teamId = c.req.param('teamId');

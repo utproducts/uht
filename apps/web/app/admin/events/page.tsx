@@ -2094,13 +2094,24 @@ function EventFormModal({ event, tournaments, venues, onClose, onSaved }: {
                             className="w-full border border-[#e8e8ed] rounded-lg px-2.5 py-1.5 text-sm text-[#1d1d1f] focus:ring-2 focus:ring-[#003e79]/20 outline-none resize-y"
                           />
                         </div>
-                        {((h as any).contact_name || (h as any).contact_email) && (
-                          <div className="flex flex-wrap gap-x-3 mt-2.5 pt-2 border-t border-[#e8e8ed]">
-                            <span className="text-xs text-[#6e6e73] font-medium">Rep: {(h as any).contact_name || 'N/A'}</span>
-                            {(h as any).contact_email && <span className="text-xs text-[#003e79]">{(h as any).contact_email}</span>}
-                            {(h as any).contact_phone && <span className="text-xs text-[#86868b]">{(h as any).contact_phone}</span>}
+                        <div className="mt-2.5 pt-2 border-t border-[#e8e8ed]">
+                          <p className="text-[10px] text-[#86868b] uppercase tracking-widest font-semibold mb-1.5">Hotel Rep <span className="normal-case tracking-normal font-normal">- used for coach/manager introductions</span></p>
+                          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+                            {([['contact_name', 'Rep Name'], ['contact_title', 'Title'], ['contact_email', 'Email'], ['contact_phone', 'Phone']] as const).map(([field, label]) => (
+                              <div key={field}>
+                                <label className="block text-[10px] text-[#86868b] uppercase tracking-widest font-semibold mb-1">{label}</label>
+                                <input
+                                  type="text"
+                                  value={(h as any)[field] || ''}
+                                  placeholder="—"
+                                  onChange={e => setHotels(prev => prev.map(x => x.id === h.id ? { ...x, [field]: e.target.value } as any : x))}
+                                  onBlur={e => handleUpdateHotel(h.id, { [field]: e.target.value || null } as any)}
+                                  className="w-full border border-[#e8e8ed] rounded-lg px-2.5 py-1.5 text-sm text-[#1d1d1f] focus:ring-2 focus:ring-[#003e79]/20 outline-none"
+                                />
+                              </div>
+                            ))}
                           </div>
-                        )}
+                        </div>
                       </div>
                     ))}
                   </div>

@@ -141,17 +141,42 @@ hotelRoutes.patch('/master/:id', authMiddleware, requireRole('admin'), zValidato
   const updated = await db.prepare('SELECT * FROM master_hotels WHERE id = ?').bind(id).first();
 
   if (before) {
-    const FIELD_MAP: Record<string, string> = {
+    // Many event_hotels rows predate the master DB (or were added manually)
+    // and have no master_hotel_id, so master edits never reached them and
+    // looked like they "didn't save". Adopt rows whose name matches this
+    // hotel exactly, then propagate below as usual.
+    await db.prepare(
+      `UPDATE event_hotels SET master_hotel_id = ? WHERE master_hotel_id IS NULL AND LOWER(TRIM(hotel_name)) = LOWER(TRIM(?))`
+    ).bind(id, before.hotel_name).run().catch(() => {});
+
+    // Facts about the hotel itself (name, address, phone, rep, photo):
+    // the master is the source of truth, so push to every linked event row.
+    // Stale snapshots that long ago stopped matching the master made rep
+    // edits look like they never saved.
+    const FORCE_FIELDS: Record<string, string> = {
       hotel_name: 'hotel_name', address: 'address', city: 'city', state: 'state', phone: 'phone',
       contact_name: 'contact_name', contact_email: 'contact_email',
       contact_phone: 'contact_phone', contact_title: 'contact_title',
       image_url: 'image_url',
+    };
+    // Booking terms genuinely differ per event - only fill rows still
+    // carrying the old master default (or nothing), leaving deliberate
+    // per-event rates/URLs alone.
+    const MATCHED_FIELDS: Record<string, string> = {
       default_rate_description: 'rate_description',
       default_booking_url: 'booking_url',
     };
     for (const [masterKey, val] of Object.entries(data)) {
-      const ehKey = FIELD_MAP[masterKey];
-      if (!ehKey || val === undefined) continue;
+      if (val === undefined) continue;
+      const forceKey = FORCE_FIELDS[masterKey];
+      if (forceKey) {
+        await db.prepare(
+          `UPDATE event_hotels SET ${forceKey} = ? WHERE master_hotel_id = ?`
+        ).bind(val as any, id).run().catch(() => {});
+        continue;
+      }
+      const ehKey = MATCHED_FIELDS[masterKey];
+      if (!ehKey) continue;
       const oldVal = before[masterKey];
       await db.prepare(
         `UPDATE event_hotels SET ${ehKey} = ? WHERE master_hotel_id = ? AND (${ehKey} IS ? OR ${ehKey} = '' OR ${ehKey} IS NULL)`

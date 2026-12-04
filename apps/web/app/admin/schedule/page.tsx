@@ -42,8 +42,15 @@ interface Registration {
   event_division_id: string;
   team_id: string;
   team_name: string;
+  schedule_name?: string | null;
   status: string;
 }
+
+// The schedule and game list display teams by their schedule name, so the
+// pickers must too - showing the raw registration name made edited games
+// look like they "didn't pull" the team.
+const regDisplayName = (r: { team_name: string; schedule_name?: string | null }) =>
+  r.schedule_name || r.team_name;
 
 interface Game {
   id: string;
@@ -529,7 +536,7 @@ function EditGameModal({
                   <option value={homeTeamId}>{game.home_team_name || 'Current team'}</option>
                 ) : null}
                 {divTeams.map(t => (
-                  <option key={t.team_id} value={t.team_id}>{t.team_name}</option>
+                  <option key={t.team_id} value={t.team_id}>{regDisplayName(t)}</option>
                 ))}
               </select>
             </div>
@@ -545,7 +552,7 @@ function EditGameModal({
                   <option value={awayTeamId}>{game.away_team_name || 'Current team'}</option>
                 ) : null}
                 {divTeams.map(t => (
-                  <option key={t.team_id} value={t.team_id}>{t.team_name}</option>
+                  <option key={t.team_id} value={t.team_id}>{regDisplayName(t)}</option>
                 ))}
               </select>
             </div>
@@ -866,14 +873,14 @@ function AddGameModal({
               <label className="block text-xs text-[#86868b] uppercase tracking-widest font-semibold mb-1.5">Home Team</label>
               <select value={homeTeamId} onChange={e => setHomeTeamId(e.target.value)} className="w-full border border-[#e8e8ed] rounded-xl p-2.5 text-[#1d1d1f] focus:ring-2 focus:ring-[#003e79]/20 outline-none text-base sm:text-sm min-w-0">
                 <option value="">TBD</option>
-                {divTeams.map(t => <option key={t.team_id} value={t.team_id}>{t.team_name}</option>)}
+                {divTeams.map(t => <option key={t.team_id} value={t.team_id}>{regDisplayName(t)}</option>)}
               </select>
             </div>
             <div>
               <label className="block text-xs text-[#86868b] uppercase tracking-widest font-semibold mb-1.5">Away Team</label>
               <select value={awayTeamId} onChange={e => setAwayTeamId(e.target.value)} className="w-full border border-[#e8e8ed] rounded-xl p-2.5 text-[#1d1d1f] focus:ring-2 focus:ring-[#003e79]/20 outline-none text-base sm:text-sm min-w-0">
                 <option value="">TBD</option>
-                {divTeams.map(t => <option key={t.team_id} value={t.team_id}>{t.team_name}</option>)}
+                {divTeams.map(t => <option key={t.team_id} value={t.team_id}>{regDisplayName(t)}</option>)}
               </select>
             </div>
           </div>
@@ -1147,7 +1154,7 @@ function ScheduleMatrix({
                 <td className="px-3 py-3 text-center">
                   <span className="inline-flex items-center justify-center w-6 h-6 bg-[#003e79] text-white rounded-full text-[10px] font-bold">{teamNum}</span>
                 </td>
-                <td className="px-4 py-3 text-[#1d1d1f] font-semibold sticky left-0 z-10 bg-white text-sm">{reg.team_name}</td>
+                <td className="px-4 py-3 text-[#1d1d1f] font-semibold sticky left-0 z-10 bg-white text-sm">{regDisplayName(reg)}</td>
                 <td className="px-2 py-3 text-center text-[10px] text-[#6e6e73] font-medium">{teamPool ? teamPool.replace('Pool ', '') : '—'}</td>
                 {row.map((cell, idx) => (
                   <td key={idx} className="px-3 py-2 text-center text-[#3d3d3d] border-l border-[#e8e8ed]">
@@ -1420,7 +1427,7 @@ function ReplaceTeamModal({
   // Get all approved teams for the replacement options (including teams not in the schedule yet)
   const approvedTeams = registrations
     .filter(r => r.status === 'approved')
-    .map(r => ({ id: r.team_id, name: r.team_name, divId: r.event_division_id }));
+    .map(r => ({ id: r.team_id, name: regDisplayName(r), divId: r.event_division_id }));
 
   // Deduplicate by team_id
   const uniqueReplacements = new Map<string, { id: string; name: string; divLabel: string }>();
@@ -2302,7 +2309,7 @@ function DivisionAssignment({
                                   <span className="inline-flex items-center justify-center w-5 h-5 bg-[#003e79] text-white rounded-full text-[9px] font-bold shrink-0">
                                     {idx + 1}
                                   </span>
-                                  <span className="text-sm text-[#1d1d1f] font-medium truncate">{reg.team_name}</span>
+                                  <span className="text-sm text-[#1d1d1f] font-medium truncate">{regDisplayName(reg)}</span>
                                 </div>
                                 {/* Move dropdown (single team) */}
                                 {agDivs.length > 1 && !isSelected && (
@@ -3132,7 +3139,7 @@ function BracketDayView({
                                 <option value={teamId}>{side === 'home' ? game.home_team_name : game.away_team_name}</option>
                               ) : null}
                               {teamsForDivision(game.event_division_id).map(r => (
-                                <option key={r.team_id} value={r.team_id!}>{r.team_name}</option>
+                                <option key={r.team_id} value={r.team_id!}>{regDisplayName(r)}</option>
                               ))}
                             </select>
                           ))}
@@ -3952,7 +3959,7 @@ export default function AdminSchedulePage() {
                         <select value={data.team_id} onChange={e => { const u = { ...data, team_id: e.target.value }; setEditableRules(prev => prev.map((r, i) => i === realIdx ? { ...r, ruleValue: JSON.stringify(u) } : r)); }}
                           className="flex-1 px-2.5 py-1.5 border border-[#e8e8ed] rounded-lg text-sm outline-none min-w-0">
                           <option value="">Select team...</option>
-                          {scheduleTeamRatings.map((t: any) => <option key={t.team_id} value={t.team_id}>{t.team_name}</option>)}
+                          {scheduleTeamRatings.map((t: any) => <option key={t.team_id} value={t.team_id}>{regDisplayName(t)}</option>)}
                         </select>
                         <select value={data.restriction} onChange={e => { const u = { ...data, restriction: e.target.value }; setEditableRules(prev => prev.map((r, i) => i === realIdx ? { ...r, ruleValue: JSON.stringify(u) } : r)); }}
                           className="px-2.5 py-1.5 border border-[#e8e8ed] rounded-lg text-sm outline-none">

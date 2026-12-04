@@ -58,6 +58,68 @@ interface OrgGroup {
 const US_STATES = ['AL','AK','AZ','AR','CA','CO','CT','DE','FL','GA','HI','ID','IL','IN','IA','KS','KY','LA','ME','MD','MA','MI','MN','MS','MO','MT','NE','NV','NH','NJ','NM','NY','NC','ND','OH','OK','OR','PA','RI','SC','SD','TN','TX','UT','VT','VA','WA','WV','WI','WY'];
 
 
+// Events this team is registered for (both registration tables).
+function TeamEventsPanel({ teamId }: { teamId: string }) {
+  const [events, setEvents] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setEvents([]);
+    fetch(`${API}/api/teams/admin/${teamId}/events`, {
+      headers: {
+        'X-Dev-Bypass': 'true',
+        ...(typeof window !== 'undefined' && localStorage.getItem('uht_token') ? { Authorization: `Bearer ${localStorage.getItem('uht_token')}` } : {}),
+      },
+    }).then(r => r.json()).then(j => {
+      if (!cancelled) { if (j.success) setEvents(j.data || []); setLoading(false); }
+    }).catch(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [teamId]);
+
+  const statusStyle = (s: string) => {
+    const v = String(s || '').toLowerCase();
+    if (v === 'approved' || v === 'paid') return 'bg-emerald-50 border-emerald-200 text-emerald-700';
+    if (v === 'pending' || v === 'awaiting_payment' || v === 'submitted') return 'bg-amber-50 border-amber-200 text-amber-700';
+    if (v === 'denied' || v === 'rejected' || v === 'withdrawn') return 'bg-red-50 border-red-200 text-red-600';
+    return 'bg-[#fafafa] border-[#e8e8ed] text-[#6e6e73]';
+  };
+
+  return (
+    <div className="px-6 py-4 border-b border-[#e8e8ed]">
+      <h4 className="text-xs font-semibold uppercase tracking-wide text-[#86868b] mb-3">
+        Event Registrations {!loading && `(${events.length})`}
+      </h4>
+      {loading ? (
+        <div className="flex items-center gap-2 text-sm text-[#86868b]">
+          <div className="animate-spin h-4 w-4 border-2 border-[#003e79] border-t-transparent rounded-full" />
+          Loading events...
+        </div>
+      ) : events.length === 0 ? (
+        <p className="text-sm text-[#86868b]">This team is not registered for any events</p>
+      ) : (
+        <div className="space-y-2">
+          {events.map(ev => (
+            <div key={ev.event_id} className="flex flex-wrap items-center gap-x-3 gap-y-1 bg-white rounded-lg border border-[#e8e8ed] px-3 py-2">
+              <span className="text-sm font-semibold text-[#1d1d1f]">{ev.event_name}</span>
+              <span className="text-xs text-[#86868b]">
+                {ev.start_date}{ev.end_date && ev.end_date !== ev.start_date ? ` to ${ev.end_date}` : ''}
+                {ev.city ? ` · ${ev.city}${ev.state ? `, ${ev.state}` : ''}` : ''}
+              </span>
+              {(ev.age_group || ev.division_level) && (
+                <span className="text-xs text-[#6e6e73]">{[ev.age_group, ev.division_level].filter(Boolean).join(' ')}</span>
+              )}
+              <span className={`ml-auto inline-flex rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${statusStyle(ev.status)}`}>
+                {String(ev.status || '').replace(/_/g, ' ') || 'unknown'}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // App access: who can run this team in the app (team_coaches/team_managers).
 // Fixes the "listed as manager but can't edit the roster" calls without a
 // database query - add by account email, remove with one click.
@@ -563,6 +625,9 @@ export default function TeamsPage() {
                     )}
                   </div>
                 </div>
+
+                {/* Events this team is registered for */}
+                <TeamEventsPanel teamId={team.id} />
 
                 {/* Who can run this team in the app */}
                 <TeamStaffPanel teamId={team.id} />
