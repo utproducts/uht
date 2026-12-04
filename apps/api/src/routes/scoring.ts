@@ -361,6 +361,9 @@ scoringRoutes.post('/games/:gameId/events', zValidator('json', gameEventSchema),
       const p = USA_HOCKEY_PENALTIES[data.penaltyCode];
       penaltyType = p.name;
       if (!penaltyMinutes) penaltyMinutes = p.minutes;
+      // Game misconduct is an ejection recorded at 0:00 - the catalog's
+      // default minutes must not overwrite the explicit zero
+      if (data.details === 'game_misconduct') penaltyMinutes = 0;
     }
 
     // Idempotent replay: if this clientEventId already landed (response was

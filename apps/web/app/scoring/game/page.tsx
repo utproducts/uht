@@ -631,15 +631,16 @@ function ScoringPageInner() {
     setPenaltyPick(penalty);
     setPenaltyStep('length');
   };
-  const submitPenaltyWithLength = async (minutes: number, isMatch = false) => {
+  const submitPenaltyWithLength = async (minutes: number, tag?: 'match' | 'gm') => {
     if (!penaltyPick) return;
     await postEvent({
       eventType: 'penalty', teamId: penaltyTeamId,
       jerseyNumber: penaltyJersey || null, penaltyCode: penaltyPick.code, penaltyMinutes: minutes,
       period: entryPeriod || game?.period || 1,
       gameTime: penaltyTime || null,
-      // Match = 5 min + ejection; the marker makes sheets print "Match"
-      details: isMatch ? 'match' : null,
+      // Match = 5 min + ejection; Game Misconduct = ejection at 0:00.
+      // The marker makes sheets print the right label
+      details: tag === 'match' ? 'match' : tag === 'gm' ? 'game_misconduct' : null,
     });
     setPenaltyPick(null);
     setModal(null);
@@ -1211,8 +1212,8 @@ function ScoringPageInner() {
                                 className="border-t border-[#f5f5f7] text-center font-semibold text-[#1d1d1f] cursor-pointer active:bg-amber-50">
                                 <td className="py-1.5">{pe.period ?? '-'}</td>
                                 <td className="py-1.5">{pe.jersey_number === 'COACH' ? 'Coach' : (pe.jersey_number || '?')}</td>
-                                <td className="py-1.5">{pe.penalty_minutes ?? '-'}</td>
-                                <td className="py-1.5 text-left text-[11px]">{pe.penalty_type || 'Penalty'}</td>
+                                <td className="py-1.5">{pe.details === 'game_misconduct' ? '0:00' : pe.penalty_minutes ?? '-'}</td>
+                                <td className="py-1.5 text-left text-[11px]">{pe.penalty_type || 'Penalty'}{pe.details === 'game_misconduct' ? ' - Game Misconduct' : pe.details === 'match' ? ' - Match' : ''}</td>
                                 <td className="py-1.5">{pe.game_time || '-'}</td>
                                 <td className="py-1.5">
                                   <button onClick={(ev) => { ev.stopPropagation(); setAnnounceEvent(pe); }}
@@ -1291,7 +1292,7 @@ function ScoringPageInner() {
                     {ev.event_type === 'penalty' && (
                       <p className="text-sm font-bold text-amber-600 truncate">
                         {ev.penalty_type || 'Penalty'} — {ev.jersey_number === 'COACH' ? 'Coach' : `#${ev.jersey_number || '?'}`} {teamName}
-                        <span className="text-[#86868b] font-normal"> ({ev.details === 'match' ? 'Match' : fmtPenLen(ev.penalty_minutes)})</span>
+                        <span className="text-[#86868b] font-normal"> ({ev.details === 'match' ? 'Match' : ev.details === 'game_misconduct' ? 'Game Misconduct - 0:00' : fmtPenLen(ev.penalty_minutes)})</span>
                       </p>
                     )}
                     {ev.event_type === 'goalie_return' && <p className="text-sm text-[#003e79] font-semibold">Goalie change — #{ev.jersey_number || '?'} {teamName} now in net</p>}
@@ -1538,9 +1539,13 @@ function ScoringPageInner() {
                     </button>
                   );
                 })}
-                <button onClick={() => submitPenaltyWithLength(5, true)}
+                <button onClick={() => submitPenaltyWithLength(5, 'match')}
                   className="py-4 rounded-2xl text-lg font-black leading-tight bg-rose-900 text-white active:bg-rose-950">
                   Match<span className="block text-[11px] font-bold opacity-70">Ejection</span>
+                </button>
+                <button onClick={() => submitPenaltyWithLength(0, 'gm')}
+                  className="py-4 rounded-2xl text-lg font-black tabular-nums leading-tight bg-red-600 text-white active:bg-red-700">
+                  0:00<span className="block text-[11px] font-bold opacity-80">Game Misconduct</span>
                 </button>
               </div>
             </div>
