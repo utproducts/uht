@@ -1,10 +1,10 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { NAVY_TAB_BAR } from '../navigation/AppNavigator';
-import { View, StyleSheet, ActivityIndicator, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, ActivityIndicator, TouchableOpacity } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { colors } from '../constants/theme';
+import { colors, fonts } from '../constants/theme';
 import ScreenHeader from '../components/ScreenHeader';
 import { getToken } from '../services/auth';
 
@@ -74,7 +74,28 @@ export default function ScoringConsoleScreen({ navigation, route }: any) {
             token ? `try { localStorage.setItem('uht_token', ${JSON.stringify(token)}); } catch (e) {} true;` : undefined
           }
           allowsBackForwardNavigationGestures
-          pullToRefreshEnabled
+          // Pull-to-refresh removed: a stray downward swipe mid-game reloads
+          // the page, which dead-ends on rinks with no wifi. The header
+          // refresh button still force-reloads when needed.
+          // Friendly screen instead of the raw iOS "Error loading page" -
+          // the page needs a connection to open; once open, the console's
+          // own offline outbox takes over.
+          renderError={() => (
+            <View style={styles.errorWrap}>
+              <Ionicons name="wifi-outline" size={44} color={colors.navy} style={{ marginBottom: 14 }} />
+              <Text style={styles.errorTitle} maxFontSizeMultiplier={1.2}>No internet connection</Text>
+              <Text style={styles.errorBody} maxFontSizeMultiplier={1.2}>
+                The scoresheet needs a connection to open. Join the rink WiFi or a phone hotspot, then tap Retry.
+              </Text>
+              <Text style={styles.errorBody} maxFontSizeMultiplier={1.2}>
+                Tip: open the scoresheet while you still have signal and keep it on screen. If WiFi drops during the game, scoring keeps working and syncs automatically when signal returns.
+              </Text>
+              <TouchableOpacity style={styles.retryBtn} onPress={() => webref.current?.reload()}>
+                <Ionicons name="refresh" size={16} color={colors.white} />
+                <Text style={styles.retryText} maxFontSizeMultiplier={1.2}>Retry</Text>
+              </TouchableOpacity>
+            </View>
+          )}
           domStorageEnabled
           javaScriptEnabled
           setSupportMultipleWindows={false}
@@ -93,4 +114,9 @@ export default function ScoringConsoleScreen({ navigation, route }: any) {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   loader: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(242,243,245,0.7)' },
+  errorWrap: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg, paddingHorizontal: 28 },
+  errorTitle: { fontSize: 18, color: colors.navy, ...fonts.bold, marginBottom: 10, textAlign: 'center' },
+  errorBody: { fontSize: 14, color: '#5b6b83', ...fonts.semibold, textAlign: 'center', marginBottom: 14, lineHeight: 20, maxWidth: 420 },
+  retryBtn: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.navy, paddingVertical: 12, paddingHorizontal: 26, borderRadius: 10, marginTop: 6 },
+  retryText: { color: colors.white, fontSize: 15, ...fonts.bold },
 });
