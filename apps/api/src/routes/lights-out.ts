@@ -1491,14 +1491,13 @@ lightsOutRoutes.post('/admin/chicago-waitlist-invites', authMiddleware, requireR
       html: emailShell(`
         <p style="margin:0 0 14px;text-align:center;"><span style="display:inline-block;background:#04091a;border:1px solid rgba(57,255,20,.6);border-radius:10px;padding:12px 26px;font-size:17px;font-weight:bold;letter-spacing:2px;color:#39ff14;">CHICAGO, ILLINOIS</span></p>
         <p style="margin:0 0 14px;">Hi ${row.parent_name},</p>
-        <p style="margin:0 0 14px;">We said the waitlist would hear it first, and here it is: the <b style="color:#7fd8ff;">second Lights Out Invitational</b> is official. <b style="color:#39ff14;">June 4-6, 2027 in Rosemont (Chicago), IL</b> - and registration is open right now.</p>
+        <p style="margin:0 0 14px;">We said the waitlist would hear it first, and here it is: the <b style="color:#7fd8ff;">second Lights Out Invitational</b> is official. <b style="color:#39ff14;">June 4-6, 2027 in Rosemont (Chicago), IL</b> - and registration for you is open right now.</p>
         <p style="margin:0 0 14px;">Because ${first} is on the waitlist, you are getting this <b style="color:#39ff14;">before anyone else hears a word</b> - a <b style="color:#39ff14;">7-day head start</b>. One week from today, this announcement goes out to every Three Stars winner who did not join the waitlist. Registration works the same as St. Louis: $550 per player, or a $200 non-refundable deposit holds the spot, with every piece of custom Chicago-edition swag included - glow jerseys, collector stick, glow puck, tee, trading cards, ring and the UHT duffle.</p>
         <p style="margin:0 0 8px;text-align:center;color:#39ff14;font-size:12px;font-weight:bold;letter-spacing:2px;">THE CHICAGO-EDITION SWAG - EVERY PLAYER TAKES IT ALL HOME</p>
         ${swagGallery}
         <p style="margin:0 0 16px;text-align:center;">
           <a href="https://ultimatetournaments.com/lights-out/chicago/" style="display:inline-block;background:#39ff14;color:#04091a;text-decoration:none;font-weight:bold;padding:14px 36px;border-radius:10px;font-size:15px;">REGISTER FOR CHICAGO</a>
         </p>
-        <p style="margin:0 0 14px;">If ${first} earned a Three Stars selection at any UHT event, register straight off the page. No star yet? Hit <b style="color:#7fd8ff;">Request an Invite</b> on the page - it is free, and waitlist families go to the top of the review pile.</p>
         <p style="margin:0;color:#ffb84d;font-size:13px;font-weight:bold;">St. Louis sold out in 7 days, and your head start is only 7 days. A waitlist spot does not hold a Chicago spot - registration does.</p>
       `),
     };
