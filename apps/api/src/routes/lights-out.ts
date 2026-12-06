@@ -276,10 +276,18 @@ lightsOutRoutes.post('/waitlist', zValidator('json', waitlistSchema), async (c) 
       <h2 style="margin:0 0 14px;color:#39ff14;font-size:19px;">You are on the waitlist</h2>
       <p style="margin:0 0 14px;">Hi ${b.parentName.trim()},</p>
       <p style="margin:0 0 14px;">The Lights Out Invitational <b style="color:#ffb84d;">sold out in 7 days</b> - every single spot claimed. <b style="color:#7fd8ff;">${b.playerName.trim()}</b> is now officially on the waitlist for the ${b.ageLevel} age level.</p>
-      <p style="margin:0 0 14px;">Here is the exciting part: we are working on securing a <b style="color:#7fd8ff;">second location</b> right now, and it could be announced in the next 2 weeks. Our waitlist gets the <b>first opportunity to register</b> - before anyone else even hears about it.</p>
-      <p style="margin:0 0 14px;">No payment was taken and there is nothing else you need to do. If a spot opens in ${first}'s age level, or the moment the second location goes live, you will hear from us first.</p>
+      <p style="margin:0 0 14px;">Here is the exciting part: the <b style="color:#7fd8ff;">second location is official</b> - and because you are on the waitlist, the full announcement is landing in your inbox right now, in a separate email, with the register link.</p>
+      <p style="margin:0 0 14px;">No payment was taken for the waitlist. If a spot opens in ${first}'s age level, you will also hear from us first.</p>
       <p style="margin:0;">Keep ${first} skating. We hope to see them under the glow in June.</p>
     `));
+  // The waitlist's promise is already due: Chicago is live, so every new
+  // waitlist joiner gets the announcement immediately and is stamped so
+  // the admin blast never double-sends them.
+  try {
+    const m = chicagoEmail({ player_name: b.playerName.trim(), parent_name: b.parentName.trim() });
+    await sendEmail(c.env, b.email.trim(), m.subject, m.html);
+    await db.prepare(`UPDATE lights_out_registrations SET chicago_invite_sent_at = datetime('now') WHERE id = ?`).bind(id).run();
+  } catch {}
   await sendEmail(c.env, 'johnny@ultimatetournaments.com', `Lights Out WAITLIST: ${b.playerName.trim()} (${b.ageLevel})`,
     emailShell(`
       <p style="margin:0 0 6px;">Player: <b>${b.playerName.trim()}</b> (${b.ageLevel}${b.position ? ', ' + b.position : ''})</p>
@@ -1473,25 +1481,23 @@ lightsOutRoutes.post('/admin/soldout-emails', async (c) => {
 // sends one sample, ?dry=1 counts, otherwise sends up to ?batch (default 20,
 // max 40) per call. Idempotent via chicago_invite_sent_at; families who
 // already paid for Chicago are skipped.
-lightsOutRoutes.post('/admin/chicago-waitlist-invites', authMiddleware, requireRole('admin', 'director'), async (c) => {
-  const db = c.env.DB;
-  try { await db.prepare('ALTER TABLE lights_out_registrations ADD COLUMN chicago_invite_sent_at TEXT').run(); } catch {}
-
-  // Photo gallery of the Chicago-edition swag (same shots as the landing
-  // page). Table layout + inline styles so Gmail/Apple Mail render it;
-  // fixed cell width keeps the grid at 3-up inside the 560px shell.
-  const swagCell = (file: string, label: string) => `
+// Photo gallery of the Chicago-edition swag (same shots as the landing
+// page). Table layout + inline styles so Gmail/Apple Mail render it;
+// fixed cell width keeps the grid at 3-up inside the 560px shell.
+// Module scope: the admin blast AND the waitlist signup handler both send
+// this email (new waitlist joiners get the announcement immediately).
+const swagCell = (file: string, label: string) => `
     <td width="33%" style="padding:5px;vertical-align:top;text-align:center;">
       <img src="https://ultimatetournaments.com/lights-out-chicago-${file}.jpg" alt="${label}" width="150" style="width:100%;max-width:150px;border-radius:10px;border:1px solid rgba(0,204,255,.35);display:inline-block;" />
       <p style="margin:5px 0 0;color:#7fd8ff;font-size:11px;font-weight:bold;line-height:1.3;">${label}</p>
     </td>`;
-  const swagGallery = `
+const swagGallery = `
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 16px;border-collapse:collapse;">
       <tr>${swagCell('jerseys', 'Two Glow Jerseys')}${swagCell('stick', 'Collector Stick')}${swagCell('puck', 'Glow Puck')}</tr>
       <tr>${swagCell('duffle', 'UHT Duffle Bag')}${swagCell('booklet', 'Card Booklet')}${swagCell('ring', 'Lights Out Ring')}</tr>
     </table>`;
 
-  const chicagoEmail = (row: any) => {
+const chicagoEmail = (row: any) => {
     const first = String(row.player_name || '').trim().split(/\s+/)[0] || 'your player';
     return {
       subject: `The second Lights Out location is OFFICIAL - ${first} hears it first`,
@@ -1507,8 +1513,12 @@ lightsOutRoutes.post('/admin/chicago-waitlist-invites', authMiddleware, requireR
         </p>
         <p style="margin:0;color:#ffb84d;font-size:13px;font-weight:bold;">St. Louis sold out in 7 days, and your head start is only 7 days. A waitlist spot does not hold a Chicago spot - registration does.</p>
       `, CHICAGO_LOGO),
-    };
   };
+};
+
+lightsOutRoutes.post('/admin/chicago-waitlist-invites', authMiddleware, requireRole('admin', 'director'), async (c) => {
+  const db = c.env.DB;
+  try { await db.prepare('ALTER TABLE lights_out_registrations ADD COLUMN chicago_invite_sent_at TEXT').run(); } catch {}
 
   const pending = () => db.prepare(`
     SELECT id, player_name, parent_name, email FROM lights_out_registrations r
