@@ -80,6 +80,10 @@ export default function LightsOutAdminPage() {
   const [nudgeBusy, setNudgeBusy] = useState(false);
   const [nudgeMsg, setNudgeMsg] = useState('');
   const [openRow, setOpenRow] = useState<string | null>(null);
+  // The table was rendering every row at once (550+ on St. Louis), which
+  // made the page crawl on tablets. Cap the rows drawn; one tap shows all.
+  const ROW_CAP = 150;
+  const [showAll, setShowAll] = useState(false);
   const [editRow, setEditRow] = useState<string | null>(null);
   const [editForm, setEditForm] = useState<any>({});
   const [editBusy, setEditBusy] = useState(false);
@@ -353,6 +357,18 @@ export default function LightsOutAdminPage() {
     if (filter === 'incomplete') return !isReq(r) && !isPaid(r) && r.status !== 'goalie_waitlist' && r.status !== 'waitlist' && r.status !== 'refunded';
     return r.status === filter;
   });
+  const shownRows = showAll ? visible : visible.slice(0, ROW_CAP);
+
+  // Chicago-invite state for a waitlist row, straight off the row's own
+  // chicago_invite_sent_at stamp (the blast and the signup auto-send both
+  // write it; 'skipped-unsubscribed' means we honored an unsubscribe)
+  const chicagoChip = (r: any): { label: string; cls: string } | null => {
+    if (r.status !== 'waitlist' && r.status !== 'goalie_waitlist') return null;
+    const v = String(r.chicago_invite_sent_at || '');
+    if (v === 'skipped-unsubscribed') return { label: 'CHICAGO SKIPPED - UNSUBSCRIBED', cls: 'bg-gray-50 text-gray-500 border-gray-200' };
+    if (v) return { label: `INVITED TO CHICAGO ${v.slice(0, 10)}`, cls: 'bg-[#f0f7ff] text-[#0a6ebd] border-[#bfe0f5]' };
+    return { label: 'NOT INVITED TO CHICAGO', cls: 'bg-amber-50 text-amber-700 border-amber-200' };
+  };
 
   // One chip that tells the whole story (shown in the expanded panel)
   const chipFor = (r: any): { label: string; cls: string } => {
@@ -384,7 +400,7 @@ export default function LightsOutAdminPage() {
         {/* City switcher - every tab below shows only the selected city */}
         <div className="flex rounded-xl border border-[#e8e8ed] overflow-hidden text-sm font-bold self-start">
           {([['stl', 'St. Louis'], ['chicago', 'Chicago']] as const).map(([k, label]) => (
-            <button key={k} onClick={() => { setLoc(k); setDivFilter(null); setFilter('all'); }}
+            <button key={k} onClick={() => { setLoc(k); setDivFilter(null); setFilter('all'); setShowAll(false); }}
               className={`px-5 py-2.5 transition ${loc === k ? 'bg-[#003e79] text-white' : 'bg-white text-[#003e79] hover:bg-[#f0f7ff]'}`}>
               {label}
             </button>
@@ -704,7 +720,7 @@ export default function LightsOutAdminPage() {
           )}
         </div>
         {(['all', 'registered', 'pending', 'requests', 'code_sent', 'waitlist', 'incomplete', 'refunded', 'denied'] as const).map(fk => (
-          <button key={fk} onClick={() => setFilter(fk)}
+          <button key={fk} onClick={() => { setFilter(fk); setShowAll(false); }}
             className={`px-4 py-1.5 rounded-full text-sm font-semibold border transition ${filter === fk ? 'bg-[#003e79] text-white border-[#003e79]' : 'bg-white text-[#3d3d3d] border-[#e8e8ed] hover:border-[#003e79]/40'}`}>
             {fk === 'all' ? 'All' : fk === 'code_sent' ? 'Code Sent' : fk === 'waitlist' ? 'Waitlist' : fk === 'pending' ? 'Needs Approval' : fk[0].toUpperCase() + fk.slice(1)} ({counts[fk] || 0})
           </button>
@@ -775,12 +791,13 @@ export default function LightsOutAdminPage() {
               </tr>
             </thead>
             <tbody>
-              {visible.map((r) => {
+              {shownRows.map((r) => {
                 const st = String(r.status);
                 const paid = r.amount_paid_cents || 0;
                 const isIn = st === 'approved' && paid > 0;
                 const isOpen = openRow === r.id;
                 const chip = chipFor(r);
+                const chi = chicagoChip(r);
                 return (
                 <React.Fragment key={r.id}>
                 <tr onClick={() => setOpenRow(isOpen ? null : r.id)}
@@ -788,6 +805,9 @@ export default function LightsOutAdminPage() {
                   <td className="px-4 py-2.5">
                     <p className="font-semibold text-[#1d1d1f] leading-tight">{r.player_name}{r.jersey_number ? ` #${r.jersey_number}` : ''}</p>
                     <p className="text-[11px] text-[#86868b] truncate max-w-[240px]">{r.team_name}</p>
+                    {chi && (
+                      <span className={`inline-block mt-0.5 text-[9px] font-bold border rounded-full px-1.5 py-0.5 tracking-wide ${chi.cls}`}>{chi.label}</span>
+                    )}
                   </td>
                   <td className="px-2 py-2.5 text-[#6e6e73] hidden sm:table-cell">{String(r.birth_year || '').trim() || '-'}</td>
                   <td className="px-2 py-2.5 text-center">
@@ -922,6 +942,9 @@ export default function LightsOutAdminPage() {
                     <div className="flex flex-wrap items-start justify-between gap-4">
                       <div className="space-y-1.5 text-sm min-w-[240px]">
                         <span className={`inline-block text-[11px] font-bold border rounded-full px-2.5 py-0.5 uppercase ${chip.cls}`}>{chip.label}</span>
+                        {chi && (
+                          <span className={`inline-block ml-1.5 text-[11px] font-bold border rounded-full px-2.5 py-0.5 uppercase ${chi.cls}`}>{chi.label}</span>
+                        )}
                         <p className="text-[#3d3d3d]">{r.team_name}{r.birth_year ? ` · ${r.birth_year}` : ''}{r.position ? ` · ${r.position}` : ''}</p>
                         {(r.jersey_size || r.tee_size || r.jersey_number_request || r.jersey_name) ? (
                           <p className="text-xs font-semibold text-[#0a6ebd]">
@@ -999,6 +1022,15 @@ export default function LightsOutAdminPage() {
             </tbody>
           </table>
         </div>
+        {visible.length > shownRows.length && (
+          <div className="text-center mt-3">
+            <button onClick={() => setShowAll(true)}
+              className="px-5 py-2 rounded-full text-sm font-bold border border-[#003e79] text-[#003e79] bg-white hover:bg-[#f0f7ff] transition">
+              Show all {visible.length.toLocaleString()} players ({(visible.length - shownRows.length).toLocaleString()} more)
+            </button>
+            <p className="text-[11px] text-[#86868b] mt-1.5">Showing the first {ROW_CAP} - search and the filter pills always look through everyone.</p>
+          </div>
+        )}
         </>
       )}
       </>}
