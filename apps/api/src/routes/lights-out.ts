@@ -1593,6 +1593,67 @@ lightsOutRoutes.post('/admin/requests/:id/chicago-invite', authMiddleware, requi
   return c.json({ success: true, data: { to: row.email } });
 });
 
+// Admin: corrected-graphic apology to Chicago families whose confirmation
+// email carried the St. Louis share graphic (share route was not
+// city-aware until 12/6). Idempotent per row; ?v=chi on the image URL
+// forces mail proxies (Gmail) to fetch the fixed render instead of a
+// cached St. Louis one.
+const graphicApologyEmail = (row: any) => {
+  const first = String(row.player_name || '').trim().split(/\s+/)[0] || 'your player';
+  const img = `https://uht.chad-157.workers.dev/api/lights-out/share/${row.id}.png?v=chi`;
+  const subject = `Corrected: ${row.player_name}'s official Lights Out CHICAGO graphic`;
+  const html = emailShell(`
+    <p style="margin:0 0 14px;">Quick fix from us. The official graphic in ${first}'s confirmation email went out with the St. Louis dates on it. Our mistake, and it is fixed.</p>
+    <p style="margin:0 0 14px;">${first} is registered for <b style="color:#39ff14;">Lights Out CHICAGO - June 4-6, 2027 in Rosemont, IL.</b></p>
+    <p style="margin:0 0 10px;">Here is the corrected graphic. Press and hold (or right click) to save it, then post it anywhere and tag <b style="color:#39ff14;">@ultimatetournaments</b> - we share our favorites.</p>
+    <a href="${img}" style="display:block;margin:0 0 14px;">
+      <img src="${img}" width="100%" style="max-width:512px;border-radius:14px;display:block;margin:0 auto;" alt="${row.player_name} is officially registered for the Lights Out Invitational - Chicago" />
+    </a>
+    <p style="margin:0;">Sorry for the mix-up - see you under the blacklights in Chicago.</p>
+  `, CHICAGO_LOGO);
+  return { subject, html };
+};
+lightsOutRoutes.post('/admin/chicago-graphic-apology', authMiddleware, requireRole('admin', 'director'), async (c) => {
+  const db = c.env.DB;
+  try { await db.prepare('ALTER TABLE lights_out_registrations ADD COLUMN chicago_graphic_apology_at TEXT').run(); } catch {}
+  const pending = () => db.prepare(`
+    SELECT id, player_name, email FROM lights_out_registrations
+    WHERE COALESCE(location,'stl') = 'chicago' AND status = 'approved'
+      AND email IS NOT NULL AND email != '' AND chicago_graphic_apology_at IS NULL
+    ORDER BY created_at, id
+  `).all<any>();
+
+  const body = await c.req.json().catch(() => ({} as any));
+  const test = String(c.req.query('test') || body?.test || '').trim();
+  if (test) {
+    const rows = (await pending()).results || [];
+    if (!rows.length) return c.json({ success: false, error: 'No rows to sample' }, 404);
+    const m = graphicApologyEmail(rows[0]);
+    await sendEmail(c.env, test, `[TEST] ${m.subject}`, m.html);
+    return c.json({ success: true, data: { test, sampled: rows[0].player_name } });
+  }
+  if (c.req.query('dry') || body?.dry) {
+    return c.json({ success: true, data: { remaining: ((await pending()).results || []).length } });
+  }
+
+  const rows = ((await pending()).results || []).slice(0, 20);
+  const supp = await unsubscribedSet(db, rows.map((r: any) => r.email));
+  let sent = 0;
+  for (const row of rows) {
+    if (supp.has(String(row.email || '').toLowerCase())) {
+      await db.prepare(`UPDATE lights_out_registrations SET chicago_graphic_apology_at = 'skipped-unsubscribed' WHERE id = ?`).bind(row.id).run();
+      continue;
+    }
+    const m = graphicApologyEmail(row);
+    await sendEmail(c.env, row.email, m.subject, m.html);
+    await db.prepare(`UPDATE lights_out_registrations SET chicago_graphic_apology_at = datetime('now') WHERE id = ?`).bind(row.id).run();
+    sent++;
+    await new Promise(res => setTimeout(res, 650));
+  }
+  const left = ((await pending()).results || []).length;
+  return c.json({ success: true, data: { sent, remaining: left } });
+});
+
 // Admin: send yourself a copy of the acceptance email for any eligible row
 lightsOutRoutes.post('/admin/test-approved-email', authMiddleware, requireRole('admin', 'director'),
   zValidator('json', z.object({ registrationId: z.string().min(1), to: z.string().email() })), async (c) => {
@@ -1699,17 +1760,19 @@ lightsOutRoutes.post('/admin/remind-incomplete', authMiddleware, requireRole('ad
 lightsOutRoutes.get('/share/:id', async (c) => {
   const id = String(c.req.param('id') || '').replace(/\.png$/i, '');
   const row = await c.env.DB.prepare(
-    `SELECT player_name, team_name, status, paid_at FROM lights_out_registrations WHERE id = ?`
+    `SELECT player_name, team_name, status, paid_at, location FROM lights_out_registrations WHERE id = ?`
   ).bind(id).first<any>();
   // Only players who are actually in (paid or approved) get a graphic
   if (!row || !(row.paid_at || ['approved', 'pending'].includes(String(row.status)))) {
     return c.text('Not found', 404);
   }
+  const isChicago = String(row.location || 'stl') === 'chicago';
 
   const cache = (caches as any).default;
-  // v3: bump to invalidate cached renders after design changes
+  // v4: bump to invalidate cached renders after design changes
+  // (v4 = city-aware: Chicago rows had been rendering with St. Louis art)
   const keyUrl = new URL(c.req.url);
-  keyUrl.searchParams.set('design', 'v3');
+  keyUrl.searchParams.set('design', 'v4');
   const cacheKey = new Request(keyUrl.toString());
   const hit = await cache.match(cacheKey);
   if (hit) return hit;
@@ -1717,7 +1780,7 @@ lightsOutRoutes.get('/share/:id', async (c) => {
   const [bold, semi, logoBuf, arenaBuf] = await Promise.all([
     fetch('https://fonts.gstatic.com/s/rajdhani/v17/LDI2apCSOBg7S-QT7pa8FsOs.ttf').then(r => r.arrayBuffer()),
     fetch('https://fonts.gstatic.com/s/rajdhani/v17/LDI2apCSOBg7S-QT7pbYF8Os.ttf').then(r => r.arrayBuffer()),
-    fetch('https://ultimatetournaments.com/lights-out-logo.png').then(r => r.arrayBuffer()).catch(() => null),
+    fetch(isChicago ? 'https://ultimatetournaments.com/lights-out-chicago-logo.png' : 'https://ultimatetournaments.com/lights-out-logo.png').then(r => r.arrayBuffer()).catch(() => null),
     fetch('https://ultimatetournaments.com/lights-out-arena.jpg').then(r => r.arrayBuffer()).catch(() => null),
   ]);
   const toB64 = (buf: ArrayBuffer | null, mime: string): string => {
@@ -1739,15 +1802,15 @@ lightsOutRoutes.get('/share/:id', async (c) => {
     ${arenaB64 ? `<img src="${arenaB64}" width="1080" height="1080" style="position:absolute;top:0;left:0;width:1080px;height:1080px;object-fit:cover;" />` : ''}
     <div style="position:absolute;top:0;left:0;display:flex;width:1080px;height:1080px;background:rgba(4,9,26,.62);background-image:radial-gradient(circle at 20% 15%, rgba(0,204,255,.18), transparent 45%),radial-gradient(circle at 80% 85%, rgba(57,255,20,.16), transparent 45%);"></div>
     <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;width:980px;height:980px;border:3px solid rgba(57,255,20,.55);border-radius:36px;background:rgba(4,9,26,.72);">
-      ${logoB64 ? `<img src="${logoB64}" style="width:300px;height:300px;object-fit:contain;margin-bottom:6px;" />` : ''}
+      ${logoB64 ? `<img src="${logoB64}" style="${isChicago ? 'width:430px;height:287px;' : 'width:300px;height:300px;'}object-fit:contain;margin-bottom:6px;" />` : ''}
       <div style="display:flex;font-size:34px;font-weight:600;letter-spacing:14px;color:#7fd8ff;margin-bottom:26px;">OFFICIALLY REGISTERED</div>
       <div style="display:flex;font-size:${nameSize}px;font-weight:700;letter-spacing:6px;color:#ffffff;text-shadow:0 0 28px rgba(0,204,255,.9);text-align:center;max-width:900px;">${name}</div>
       <div style="display:flex;font-size:36px;font-weight:600;letter-spacing:4px;color:rgba(255,255,255,.75);margin-top:14px;text-align:center;max-width:880px;">${team}</div>
       <div style="display:flex;width:520px;height:3px;background:linear-gradient(90deg, transparent, rgba(57,255,20,.8), transparent);margin:38px 0;"></div>
       <div style="display:flex;font-size:58px;font-weight:700;letter-spacing:10px;color:#39ff14;text-shadow:0 0 34px rgba(57,255,20,.95);">I AM IN</div>
-      <div style="display:flex;font-size:35px;font-weight:600;letter-spacing:6px;color:#ffffff;margin-top:22px;">JUNE 11-13, 2027 · ST. LOUIS</div>
-      <div style="display:flex;font-size:26px;font-weight:600;letter-spacing:4px;color:rgba(127,216,255,.85);margin-top:16px;">UHT'S FIRST GLOW-IN-THE-DARK HOCKEY TOURNAMENT</div>
-      <div style="display:flex;font-size:24px;font-weight:600;letter-spacing:3px;color:rgba(255,255,255,.45);margin-top:30px;">ULTIMATETOURNAMENTS.COM/LIGHTS-OUT</div>
+      <div style="display:flex;font-size:35px;font-weight:600;letter-spacing:6px;color:#ffffff;margin-top:22px;">${isChicago ? 'JUNE 4-6, 2027 · ROSEMONT (CHICAGO)' : 'JUNE 11-13, 2027 · ST. LOUIS'}</div>
+      <div style="display:flex;font-size:26px;font-weight:600;letter-spacing:4px;color:rgba(127,216,255,.85);margin-top:16px;">${isChicago ? "UHT'S GLOW-IN-THE-DARK HOCKEY TOURNAMENT - CHICAGO EDITION" : "UHT'S FIRST GLOW-IN-THE-DARK HOCKEY TOURNAMENT"}</div>
+      <div style="display:flex;font-size:24px;font-weight:600;letter-spacing:3px;color:rgba(255,255,255,.45);margin-top:30px;">${isChicago ? 'ULTIMATETOURNAMENTS.COM/LIGHTS-OUT/CHICAGO' : 'ULTIMATETOURNAMENTS.COM/LIGHTS-OUT'}</div>
     </div>
   </div>`;
 
