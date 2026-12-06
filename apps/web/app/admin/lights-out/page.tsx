@@ -183,6 +183,22 @@ export default function LightsOutAdminPage() {
     setInviteBusy(false);
   };
 
+  // One-family Chicago invite: covers the goalie-waitlist families the
+  // blast skips on purpose, and resends when an email bounced. The badge
+  // on the row flips as soon as the server confirms.
+  const [chicagoBusy, setChicagoBusy] = useState<string | null>(null);
+  const inviteToChicago = async (r: any, resend = false) => {
+    if (!window.confirm(`${resend ? 'Resend' : 'Send'} the Chicago announcement to ${r.parent_name} (${r.email}) for ${r.player_name}? They get the register link and can pay right away.`)) return;
+    setChicagoBusy(r.id);
+    try {
+      const res = await fetch(`${API}/admin/requests/${r.id}/chicago-invite`, { method: 'POST', headers: hdrs() });
+      const j = await res.json();
+      if (j.success) setRows(prev => prev.map(x => x.id === r.id ? { ...x, chicago_invite_sent_at: new Date().toISOString() } : x));
+      else window.alert(j.error || 'Send failed.');
+    } catch { window.alert('Send failed - try again.'); }
+    setChicagoBusy(null);
+  };
+
   // Fix misspelled names / wrong info straight on the registration row.
   // Saves only the fields, never touches status, payment, or codes.
   const startEdit = (r: any) => {
@@ -891,6 +907,12 @@ export default function LightsOutAdminPage() {
                         Remove
                       </button>
                     </>)}
+                    {st === 'waitlist' && !r.chicago_invite_sent_at && (
+                      <button onClick={() => inviteToChicago(r)} disabled={chicagoBusy === r.id}
+                        className="px-3 py-1.5 rounded-lg bg-[#003e79] text-white text-[11px] font-bold hover:bg-[#00315f] transition disabled:opacity-50 mr-1.5">
+                        {chicagoBusy === r.id ? 'Sending...' : 'Invite to Chicago'}
+                      </button>
+                    )}
                     {!['pending', 'invite_requested', 'goalie_waitlist'].includes(st) && (
                       <button onClick={() => setOpenRow(isOpen ? null : r.id)}
                         className="px-3 py-1.5 rounded-lg text-[11px] font-bold text-[#6e6e73] bg-[#f5f5f7] hover:bg-[#e8e8ed] hover:text-[#1d1d1f] transition">
@@ -969,6 +991,12 @@ export default function LightsOutAdminPage() {
                         )}
                       </div>
                       <div className="flex flex-wrap gap-2 shrink-0">
+                        {(st === 'waitlist' || st === 'goalie_waitlist') && r.chicago_invite_sent_at !== 'skipped-unsubscribed' && (
+                          <button onClick={() => inviteToChicago(r, !!r.chicago_invite_sent_at)} disabled={chicagoBusy === r.id}
+                            className="px-3 py-1.5 rounded-lg bg-[#003e79] text-white text-[11px] font-bold hover:bg-[#00315f] transition disabled:opacity-50">
+                            {chicagoBusy === r.id ? 'Sending...' : r.chicago_invite_sent_at ? 'Resend Chicago invite' : 'Invite to Chicago'}
+                          </button>
+                        )}
                         <button onClick={() => startEdit(r)}
                           className="px-3 py-1.5 rounded-lg bg-white border border-[#003e79] text-[#003e79] text-[11px] font-bold hover:bg-[#f0f7ff] transition">
                           Edit details

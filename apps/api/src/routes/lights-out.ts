@@ -1572,6 +1572,27 @@ lightsOutRoutes.post('/admin/chicago-waitlist-invites', authMiddleware, requireR
   return c.json({ success: true, data: { sent: sent.length, remaining: left, unsubscribed } });
 });
 
+// Admin: send the Chicago announcement to ONE family from their row - for
+// goalie-waitlist families (the blast skips them on purpose) and resends
+// after a bounce. Honors unsubscribes; stamps chicago_invite_sent_at so
+// the dashboard badge flips.
+lightsOutRoutes.post('/admin/requests/:id/chicago-invite', authMiddleware, requireRole('admin', 'director'), async (c) => {
+  const db = c.env.DB;
+  const row = await db.prepare(
+    `SELECT id, player_name, parent_name, email FROM lights_out_registrations WHERE id = ?`
+  ).bind(c.req.param('id')).first<any>();
+  if (!row) return c.json({ success: false, error: 'Registration not found' }, 404);
+  if (!row.email) return c.json({ success: false, error: 'No email on this registration' }, 400);
+  const supp = await unsubscribedSet(db, [row.email]);
+  if (supp.has(String(row.email).toLowerCase())) {
+    return c.json({ success: false, error: 'This family unsubscribed from emails - not sent' }, 400);
+  }
+  const m = chicagoEmail(row);
+  await sendEmail(c.env, row.email, m.subject, m.html);
+  await db.prepare(`UPDATE lights_out_registrations SET chicago_invite_sent_at = datetime('now') WHERE id = ?`).bind(row.id).run();
+  return c.json({ success: true, data: { to: row.email } });
+});
+
 // Admin: send yourself a copy of the acceptance email for any eligible row
 lightsOutRoutes.post('/admin/test-approved-email', authMiddleware, requireRole('admin', 'director'),
   zValidator('json', z.object({ registrationId: z.string().min(1), to: z.string().email() })), async (c) => {
