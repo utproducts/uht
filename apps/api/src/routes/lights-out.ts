@@ -1593,6 +1593,88 @@ lightsOutRoutes.post('/admin/requests/:id/chicago-invite', authMiddleware, requi
   return c.json({ success: true, data: { to: row.email } });
 });
 
+// Head-start reminder to waitlist families who have not registered for
+// Chicago: live sold counts, goalie scarcity, and the Friday 12/12
+// deadline when the announcement goes to every Three Stars winner.
+const chicagoReminderEmail = (row: any, stats: { paid: number; squirtGoalieLeft: number }) => {
+  const first = String(row.player_name || '').trim().split(/\s+/)[0] || 'your player';
+  const goalieLine = stats.squirtGoalieLeft <= 0
+    ? `Goalies are moving fastest: <b style="color:#ffb84d;">Squirt goalie spots are gone</b>, and the other divisions are filling.`
+    : stats.squirtGoalieLeft === 1
+    ? `Goalies are moving fastest: <b style="color:#ffb84d;">Squirt goalies are down to the last spot.</b>`
+    : `Goalie spots are capped per division and going fast.`;
+  return {
+    subject: `4 days left: ${first}'s Chicago head start ends Friday`,
+    html: emailShell(`
+      <p style="margin:0 0 14px;text-align:center;"><span style="display:inline-block;background:#04091a;border:1px solid rgba(57,255,20,.6);border-radius:10px;padding:12px 26px;font-size:17px;font-weight:bold;letter-spacing:2px;color:#39ff14;">CHICAGO, ILLINOIS</span></p>
+      <p style="margin:0 0 14px;">Hi ${row.parent_name},</p>
+      <p style="margin:0 0 14px;">Quick update, 72 hours in: <b style="color:#39ff14;">Chicago is already nearly 50% sold or spoken for.</b> ${goalieLine}</p>
+      <p style="margin:0 0 14px;">${first}'s waitlist head start <b style="color:#39ff14;">ends Friday, December 12</b>. That day, this announcement goes out to <b style="color:#7fd8ff;">every Three Stars winner from every UHT event</b>, and whatever spots are left are open to all of them. More than 300 families were already waiting when the doors opened.</p>
+      <p style="margin:0 0 14px;"><b style="color:#39ff14;">June 4-6, 2027 in Rosemont (Chicago), IL.</b> $550 per player, or a $200 non-refundable deposit holds the spot - every piece of custom Chicago-edition swag included.</p>
+      <p style="margin:0 0 16px;text-align:center;">
+        <a href="https://ultimatetournaments.com/lights-out/chicago/" style="display:inline-block;background:#39ff14;color:#04091a;text-decoration:none;font-weight:bold;padding:14px 36px;border-radius:10px;font-size:15px;">REGISTER FOR CHICAGO</a>
+      </p>
+      <p style="margin:0;color:#ffb84d;font-size:13px;font-weight:bold;">St. Louis sold out in 7 days. A waitlist spot does not hold a Chicago spot - registration does.</p>
+    `, CHICAGO_LOGO),
+  };
+};
+lightsOutRoutes.post('/admin/chicago-waitlist-reminder', authMiddleware, requireRole('admin', 'director'), async (c) => {
+  const db = c.env.DB;
+  try { await db.prepare('ALTER TABLE lights_out_registrations ADD COLUMN chicago_reminder_sent_at TEXT').run(); } catch {}
+  const pending = () => db.prepare(`
+    SELECT id, player_name, parent_name, email FROM lights_out_registrations r
+    WHERE status = 'waitlist'
+      AND email IS NOT NULL AND email != '' AND chicago_reminder_sent_at IS NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM lights_out_registrations p
+        WHERE LOWER(p.email) = LOWER(r.email) AND COALESCE(p.location,'stl') = 'chicago'
+          AND COALESCE(p.amount_paid_cents, 0) > 0 AND p.status != 'refunded'
+      )
+    ORDER BY created_at, id
+  `).all<any>();
+  // Live stats so the scarcity claims are true at the moment of sending
+  const liveStats = async () => {
+    const s = await db.prepare(`
+      SELECT COUNT(*) AS paid,
+        SUM(CASE WHEN CAST(birth_year AS INT) BETWEEN 2016 AND 2017 AND UPPER(SUBSTR(COALESCE(position,''),1,1)) = 'G' THEN 1 ELSE 0 END) AS squirt_goalies
+      FROM lights_out_registrations
+      WHERE COALESCE(location,'stl') = 'chicago' AND status = 'approved' AND COALESCE(amount_paid_cents,0) > 0
+    `).first<any>();
+    return { paid: s?.paid || 0, squirtGoalieLeft: 8 - (s?.squirt_goalies || 0) };
+  };
+
+  const body = await c.req.json().catch(() => ({} as any));
+  const test = String(c.req.query('test') || body?.test || '').trim();
+  if (test) {
+    const rows = (await pending()).results || [];
+    if (!rows.length) return c.json({ success: false, error: 'No rows to sample' }, 404);
+    const m = chicagoReminderEmail(rows[0], await liveStats());
+    await sendEmail(c.env, test, `[TEST] ${m.subject}`, m.html);
+    return c.json({ success: true, data: { test, sampled: rows[0].player_name } });
+  }
+  if (c.req.query('dry') || body?.dry) {
+    return c.json({ success: true, data: { remaining: ((await pending()).results || []).length } });
+  }
+
+  const rows = ((await pending()).results || []).slice(0, 20);
+  const supp = await unsubscribedSet(db, rows.map((r: any) => r.email));
+  const stats = await liveStats();
+  let sent = 0;
+  for (const row of rows) {
+    if (supp.has(String(row.email || '').toLowerCase())) {
+      await db.prepare(`UPDATE lights_out_registrations SET chicago_reminder_sent_at = 'skipped-unsubscribed' WHERE id = ?`).bind(row.id).run();
+      continue;
+    }
+    const m = chicagoReminderEmail(row, stats);
+    await sendEmail(c.env, row.email, m.subject, m.html);
+    await db.prepare(`UPDATE lights_out_registrations SET chicago_reminder_sent_at = datetime('now') WHERE id = ?`).bind(row.id).run();
+    sent++;
+    await new Promise(res => setTimeout(res, 650));
+  }
+  const left = ((await pending()).results || []).length;
+  return c.json({ success: true, data: { sent, remaining: left } });
+});
+
 // Admin: corrected-graphic apology to Chicago families whose confirmation
 // email carried the St. Louis share graphic (share route was not
 // city-aware until 12/6). Idempotent per row; ?v=chi on the image URL
