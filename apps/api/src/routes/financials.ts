@@ -854,3 +854,268 @@ financialRoutes.get('/payment-methods', authMiddleware, requireRole('admin', 'di
   ].sort((a, b) => b.total_cents - a.total_cents);
   return c.json({ success: true, data: methods });
 });
+
+// ==========================================
+// BUDGET / FORECAST / ACTUAL
+// Free-form line items per event (e.g. "Travel teams 40 x $1,795" vs
+// "Local teams 30 x $1,495"). Each row can carry qty x rate for budget and
+// forecast; forecast falls back to budget when blank. Rows optionally link to
+// a category so actuals (computed live from registrations, event_expenses and
+// hotel_rebates — never stored) line up against them.
+// ==========================================
+const BUDGET_ACTUAL_CATEGORIES = ['registration_revenue', 'hotel_rebates', 'rink_rental', 'referees', 'trophies', 'hotel_costs', 'marketing', 'travel', 'supplies', 'insurance', 'staff', 'other'] as const;
+
+// The registration-revenue SUM used by the P&L dashboard — kept identical so
+// Budget "actual" always matches the Financials pages to the cent
+const REG_REVENUE_SUM = `COALESCE(SUM(MAX(COALESCE(er.amount_paid_cents,0), COALESCE(er.card_paid_cents,0), CASE WHEN er.payment_status IN ('paid','partial') THEN COALESCE(er.payment_amount_cents,0) ELSE 0 END)),0)`;
+
+async function ensureBudgetTable(db: any) {
+  try {
+    await db.prepare(`CREATE TABLE IF NOT EXISTS event_budget_items (
+      id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
+      event_id TEXT NOT NULL REFERENCES events(id),
+      item_type TEXT NOT NULL CHECK(item_type IN ('revenue','expense')),
+      label TEXT NOT NULL,
+      category TEXT,
+      budget_qty REAL,
+      budget_rate_cents INTEGER,
+      budget_cents INTEGER NOT NULL DEFAULT 0,
+      forecast_qty REAL,
+      forecast_rate_cents INTEGER,
+      forecast_cents INTEGER,
+      notes TEXT,
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT DEFAULT (datetime('now'))
+    )`).run();
+    await db.prepare('CREATE INDEX IF NOT EXISTS idx_event_budget_items_event ON event_budget_items(event_id)').run();
+  } catch (e) { /* exists */ }
+}
+
+// Starter rows for an event with no saved budget yet (returned, not saved)
+const BUDGET_TEMPLATE = [
+  { item_type: 'revenue', label: 'Travel teams', category: 'registration_revenue' },
+  { item_type: 'revenue', label: 'Local teams', category: 'registration_revenue' },
+  { item_type: 'revenue', label: 'Hotel rebates', category: 'hotel_rebates' },
+  { item_type: 'expense', label: 'Rink rental', category: 'rink_rental' },
+  { item_type: 'expense', label: 'Referees', category: 'referees' },
+  { item_type: 'expense', label: 'Trophies / Awards', category: 'trophies' },
+  { item_type: 'expense', label: 'Hotel costs', category: 'hotel_costs' },
+  { item_type: 'expense', label: 'Marketing', category: 'marketing' },
+  { item_type: 'expense', label: 'Travel', category: 'travel' },
+  { item_type: 'expense', label: 'Supplies', category: 'supplies' },
+  { item_type: 'expense', label: 'Insurance', category: 'insurance' },
+  { item_type: 'expense', label: 'Staff', category: 'staff' },
+  { item_type: 'expense', label: 'Other', category: 'other' },
+];
+
+const STATE_CODES: Record<string, string> = {
+  ALABAMA: 'AL', ALASKA: 'AK', ARIZONA: 'AZ', ARKANSAS: 'AR', CALIFORNIA: 'CA', COLORADO: 'CO',
+  CONNECTICUT: 'CT', DELAWARE: 'DE', FLORIDA: 'FL', GEORGIA: 'GA', HAWAII: 'HI', IDAHO: 'ID',
+  ILLINOIS: 'IL', INDIANA: 'IN', IOWA: 'IA', KANSAS: 'KS', KENTUCKY: 'KY', LOUISIANA: 'LA',
+  MAINE: 'ME', MARYLAND: 'MD', MASSACHUSETTS: 'MA', MICHIGAN: 'MI', MINNESOTA: 'MN',
+  MISSISSIPPI: 'MS', MISSOURI: 'MO', MONTANA: 'MT', NEBRASKA: 'NE', NEVADA: 'NV',
+  'NEW HAMPSHIRE': 'NH', 'NEW JERSEY': 'NJ', 'NEW MEXICO': 'NM', 'NEW YORK': 'NY',
+  'NORTH CAROLINA': 'NC', 'NORTH DAKOTA': 'ND', OHIO: 'OH', OKLAHOMA: 'OK', OREGON: 'OR',
+  PENNSYLVANIA: 'PA', 'RHODE ISLAND': 'RI', 'SOUTH CAROLINA': 'SC', 'SOUTH DAKOTA': 'SD',
+  TENNESSEE: 'TN', TEXAS: 'TX', UTAH: 'UT', VERMONT: 'VT', VIRGINIA: 'VA', WASHINGTON: 'WA',
+  'WEST VIRGINIA': 'WV', WISCONSIN: 'WI', WYOMING: 'WY', 'DISTRICT OF COLUMBIA': 'DC',
+};
+// "Michigan" / "MI" / " mi " all become "MI"; unknown text returns '' (no verdict)
+function normState(v: any): string {
+  const u = String(v || '').trim().toUpperCase();
+  if (!u) return '';
+  if (u.length === 2 && Object.values(STATE_CODES).includes(u)) return u;
+  return STATE_CODES[u] || '';
+}
+
+async function eventActuals(db: any, eventId: string | undefined): Promise<Record<string, number>> {
+  const actuals: Record<string, number> = {};
+  const rev = await db.prepare(`
+    SELECT ${REG_REVENUE_SUM} as revenue_cents
+    FROM event_registrations er
+    WHERE er.event_id = ? AND er.status NOT IN ('withdrawn','denied','rejected','awaiting_payment')
+  `).bind(eventId).first();
+  actuals.registration_revenue = rev?.revenue_cents || 0;
+  try {
+    const reb = await db.prepare('SELECT COALESCE(SUM(total_rebate_cents),0) as t FROM hotel_rebates WHERE event_id = ?').bind(eventId).first();
+    actuals.hotel_rebates = reb?.t || 0;
+  } catch (e) { actuals.hotel_rebates = 0; }
+  try {
+    const exp = await db.prepare('SELECT category, COALESCE(SUM(amount_cents),0) as t FROM event_expenses WHERE event_id = ? GROUP BY category').bind(eventId).all();
+    for (const r of exp.results || []) actuals[r.category] = r.t;
+  } catch (e) { /* table may not exist yet */ }
+  for (const cat of BUDGET_ACTUAL_CATEGORIES) if (actuals[cat] === undefined) actuals[cat] = 0;
+  return actuals;
+}
+
+// Full budget grid for one event
+financialRoutes.get('/budget/:eventId', authMiddleware, requireRole('admin'), async (c) => {
+  const db = c.env.DB;
+  const eventId = c.req.param('eventId');
+  await ensureBudgetTable(db);
+
+  const event = await db.prepare('SELECT id, name, city, state, start_date, end_date, season, status FROM events WHERE id = ?').bind(eventId).first();
+  if (!event) return c.json({ error: 'Event not found' }, 404);
+
+  const saved = await db.prepare('SELECT * FROM event_budget_items WHERE event_id = ? ORDER BY sort_order, label').bind(eventId).all<any>();
+  const items = (saved.results && saved.results.length > 0)
+    ? saved.results
+    : BUDGET_TEMPLATE.map((t, i) => ({
+        id: null, event_id: eventId, ...t,
+        budget_qty: null, budget_rate_cents: null, budget_cents: 0,
+        forecast_qty: null, forecast_rate_cents: null, forecast_cents: null,
+        notes: null, sort_order: i,
+      }));
+
+  const actuals = await eventActuals(db, eventId);
+  // Approved team split hint: travel = needs a hotel, or its team's state
+  // differs from the event's; everything else counts as local. events.state
+  // holds full names ("Michigan") while teams.state holds codes ("MI"), so
+  // normalize both sides before comparing.
+  let teamSplit: any = null;
+  try {
+    const splitRows = await db.prepare(`
+      SELECT COALESCE(er.needs_hotel, 0) as needs_hotel, COALESCE(t.state, '') as team_state, COALESCE(e.state, '') as event_state
+      FROM event_registrations er
+      JOIN events e ON e.id = er.event_id
+      LEFT JOIN teams t ON t.id = er.team_id
+      WHERE er.event_id = ? AND er.status = 'approved'
+    `).bind(eventId).all();
+    const rows2 = splitRows.results || [];
+    let travel = 0;
+    for (const r of rows2 as any[]) {
+      const ts = normState(r.team_state), es = normState(r.event_state);
+      if (r.needs_hotel === 1 || (ts && es && ts !== es)) travel++;
+    }
+    teamSplit = { approved_teams: rows2.length, travel_teams: travel, local_teams: rows2.length - travel };
+  } catch (e) { /* schema drift - split is only a hint */ }
+
+  return c.json({ success: true, data: { event, items, actuals, teamSplit } });
+});
+
+// Replace the budget grid for one event (full-grid save from the editor)
+financialRoutes.put('/budget/:eventId', authMiddleware, requireRole('admin'), async (c) => {
+  const db = c.env.DB;
+  const eventId = c.req.param('eventId');
+  await ensureBudgetTable(db);
+
+  const event = await db.prepare('SELECT id FROM events WHERE id = ?').bind(eventId).first();
+  if (!event) return c.json({ error: 'Event not found' }, 404);
+
+  const body = await c.req.json() as { items?: any[] };
+  const items = (body.items || []).filter(i =>
+    (i.item_type === 'revenue' || i.item_type === 'expense') && String(i.label || '').trim().length > 0
+  );
+
+  await db.prepare('DELETE FROM event_budget_items WHERE event_id = ?').bind(eventId).run();
+  let order = 0;
+  for (const i of items) {
+    const num = (v: any) => (v === null || v === undefined || v === '' || isNaN(Number(v))) ? null : Number(v);
+    const budgetQty = num(i.budget_qty), budgetRate = num(i.budget_rate_cents);
+    const forecastQty = num(i.forecast_qty), forecastRate = num(i.forecast_rate_cents);
+    // qty x rate wins when both present; otherwise the direct amount
+    const budgetCents = (budgetQty !== null && budgetRate !== null) ? Math.round(budgetQty * budgetRate) : Math.round(num(i.budget_cents) || 0);
+    const forecastCents = (forecastQty !== null && forecastRate !== null) ? Math.round(forecastQty * forecastRate)
+      : (num(i.forecast_cents) === null ? null : Math.round(num(i.forecast_cents)!));
+    await db.prepare(`
+      INSERT INTO event_budget_items (event_id, item_type, label, category, budget_qty, budget_rate_cents, budget_cents, forecast_qty, forecast_rate_cents, forecast_cents, notes, sort_order)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).bind(
+      eventId, i.item_type, String(i.label).trim(),
+      BUDGET_ACTUAL_CATEGORIES.includes(i.category ?? '') ? i.category : null,
+      budgetQty, budgetRate, budgetCents,
+      forecastQty, forecastRate, forecastCents,
+      i.notes || null, order++,
+    ).run();
+  }
+
+  return c.json({ success: true, data: { saved: items.length } });
+});
+
+// Company-wide overview: every event with budget/forecast/actual totals,
+// plus the whole-company rollup. Optional ?year= / ?season= filters.
+financialRoutes.get('/budget-overview', authMiddleware, requireRole('admin'), async (c) => {
+  const db = c.env.DB;
+  await ensureBudgetTable(db);
+  const { year, season } = c.req.query();
+
+  let dateFilter = '';
+  const params: string[] = [];
+  if (year) {
+    dateFilter += ' AND e.start_date >= ? AND e.start_date < ?';
+    params.push(`${year}-01-01`, `${parseInt(year) + 1}-01-01`);
+  }
+  if (season) {
+    dateFilter += ' AND e.season = ?';
+    params.push(season);
+  }
+
+  const events = await db.prepare(`
+    SELECT e.id, e.name, e.city, e.state, e.start_date, e.end_date, e.season,
+      (SELECT COUNT(*) FROM event_registrations er2 WHERE er2.event_id = e.id AND er2.status = 'approved') as team_count,
+      (SELECT ${REG_REVENUE_SUM} FROM event_registrations er WHERE er.event_id = e.id AND er.status NOT IN ('withdrawn','denied','rejected','awaiting_payment')) as actual_reg_revenue_cents
+    FROM events e
+    WHERE e.status != 'cancelled' ${dateFilter}
+    ORDER BY e.start_date DESC
+  `).bind(...params).all<any>();
+
+  // Expenses + rebates + saved budget items for all events, one pass each
+  const expByEvent: Record<string, number> = {};
+  try {
+    const exp = await db.prepare('SELECT event_id, COALESCE(SUM(amount_cents),0) as t FROM event_expenses GROUP BY event_id').all<any>();
+    for (const r of exp.results || []) expByEvent[r.event_id] = r.t;
+  } catch (e) {}
+  const rebByEvent: Record<string, number> = {};
+  try {
+    const reb = await db.prepare('SELECT event_id, COALESCE(SUM(total_rebate_cents),0) as t FROM hotel_rebates GROUP BY event_id').all<any>();
+    for (const r of reb.results || []) rebByEvent[r.event_id] = r.t;
+  } catch (e) {}
+  const budgets = await db.prepare('SELECT event_id, item_type, budget_cents, forecast_cents FROM event_budget_items').all<any>();
+  const budByEvent: Record<string, { budget_rev: number; budget_exp: number; forecast_rev: number; forecast_exp: number; has_budget: boolean }> = {};
+  for (const r of budgets.results || []) {
+    const b = budByEvent[r.event_id] || (budByEvent[r.event_id] = { budget_rev: 0, budget_exp: 0, forecast_rev: 0, forecast_exp: 0, has_budget: false });
+    const fc = r.forecast_cents ?? r.budget_cents; // forecast falls back to budget
+    if (r.item_type === 'revenue') { b.budget_rev += r.budget_cents; b.forecast_rev += fc; }
+    else { b.budget_exp += r.budget_cents; b.forecast_exp += fc; }
+    b.has_budget = true;
+  }
+
+  const rows = (events.results || []).map((e: any) => {
+    const b = budByEvent[e.id] || { budget_rev: 0, budget_exp: 0, forecast_rev: 0, forecast_exp: 0, has_budget: false };
+    const actualRev = (e.actual_reg_revenue_cents || 0) + (rebByEvent[e.id] || 0);
+    const actualExp = expByEvent[e.id] || 0;
+    return {
+      id: e.id, name: e.name, city: e.city, state: e.state,
+      start_date: e.start_date, end_date: e.end_date, season: e.season, team_count: e.team_count,
+      has_budget: b.has_budget,
+      budget: { revenue_cents: b.budget_rev, expense_cents: b.budget_exp, net_cents: b.budget_rev - b.budget_exp },
+      forecast: { revenue_cents: b.forecast_rev, expense_cents: b.forecast_exp, net_cents: b.forecast_rev - b.forecast_exp },
+      actual: { revenue_cents: actualRev, expense_cents: actualExp, net_cents: actualRev - actualExp },
+    };
+  });
+
+  const company = rows.reduce((acc: any, r: any) => {
+    for (const k of ['budget', 'forecast', 'actual'] as const) {
+      acc[k].revenue_cents += r[k].revenue_cents;
+      acc[k].expense_cents += r[k].expense_cents;
+      acc[k].net_cents += r[k].net_cents;
+    }
+    return acc;
+  }, {
+    budget: { revenue_cents: 0, expense_cents: 0, net_cents: 0 },
+    forecast: { revenue_cents: 0, expense_cents: 0, net_cents: 0 },
+    actual: { revenue_cents: 0, expense_cents: 0, net_cents: 0 },
+  });
+
+  const seasons = await db.prepare('SELECT DISTINCT season FROM events WHERE season IS NOT NULL ORDER BY season DESC').all<any>();
+  const years = await db.prepare(`SELECT DISTINCT substr(start_date, 1, 4) as year FROM events ORDER BY year DESC`).all<any>();
+
+  return c.json({
+    success: true,
+    data: {
+      events: rows,
+      company,
+      filters: { seasons: (seasons.results || []).map((s: any) => s.season), years: (years.results || []).map((y: any) => y.year) },
+    },
+  });
+});
