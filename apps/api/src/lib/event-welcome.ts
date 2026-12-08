@@ -116,36 +116,50 @@ export async function sendEventWelcome(env: any, eventId: string, opts: { force?
       await db.prepare(`
         INSERT INTO email_campaigns (id, name, subject, body_html, event_id, template_type, status, sent_at)
         VALUES (?, ?, ?, ?, ?, 'custom', 'sent', datetime('now'))
-      `).bind(campaignId, cname, `Welcome to ${ev.name} - Important Info for This Weekend`, ev.id,
-        '<p>Automated pre-event welcome - each team receives its own copy with its Parent/Fan code.</p>').run();
+      `).bind(campaignId, cname, `Welcome to ${ev.name} - Important Info for This Weekend`,
+        '<p>Automated pre-event welcome - each team receives its own copy with its Parent/Fan code.</p>', ev.id).run();
     }
   } catch (e: any) { console.error('Welcome campaign bookkeeping failed (sends continue):', e?.message); }
 
   const teams = await eventTeams(db, eventId);
   let sent = 0, skipped = 0;
+  const failed: string[] = [];
   for (const t of teams) {
     if (t.emails.length === 0) { skipped++; continue; }
     const html = buildWelcomeHtml(ev, t.team_name, t.parent_code);
-    try {
-      const resp = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${env.RESEND_API}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          from: FROM, reply_to: REPLY_TO, to: t.emails.slice(0, 10),
-          subject: `Welcome to ${ev.name} - Important Info for This Weekend`,
-          html,
-        }),
-      });
-      if (resp.ok) {
-        sent++;
-        if (campaignId) {
-          const respJson: any = await resp.json().catch(() => null);
-          for (const email of t.emails.slice(0, 10)) {
-            await recordCampaignSend(db, campaignId, email, t.team_name, respJson?.id || null);
+    let ok = false;
+    // One retry after a pause - a single 429/5xx from Resend was silently
+    // dropping a team's welcome email (Elf Games 12/8: 41 of 42 sent)
+    for (let attempt = 0; attempt < 2 && !ok; attempt++) {
+      if (attempt > 0) await new Promise(r => setTimeout(r, 1500));
+      try {
+        const resp = await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${env.RESEND_API}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            from: FROM, reply_to: REPLY_TO, to: t.emails.slice(0, 10),
+            subject: `Welcome to ${ev.name} - Important Info for This Weekend`,
+            html,
+          }),
+        });
+        if (resp.ok) {
+          ok = true;
+          sent++;
+          if (campaignId) {
+            const respJson: any = await resp.json().catch(() => null);
+            for (const email of t.emails.slice(0, 10)) {
+              await recordCampaignSend(db, campaignId, email, t.team_name, respJson?.id || null);
+            }
           }
+        } else {
+          console.error('Welcome send failed:', t.team_name, resp.status, await resp.text().catch(() => ''));
         }
+      } catch (e: any) {
+        console.error('Welcome send error:', t.team_name, e?.message);
       }
-    } catch {}
+    }
+    if (!ok) failed.push(t.team_name);
+    await new Promise(r => setTimeout(r, 600)); // stay under Resend's rate limit
   }
   if (opts.force) await db.prepare("UPDATE events SET welcome_sent_at = datetime('now') WHERE id = ?").bind(eventId).run();
 
@@ -158,13 +172,13 @@ export async function sendEventWelcome(env: any, eventId: string, opts: { force?
         body: JSON.stringify({
           from: FROM,
           to: ['johnny@ultimatetournaments.com', 'john@ultimatetournaments.com'],
-          subject: `[Blast copy - ${sent} teams] Welcome to ${ev.name} - Important Info for This Weekend`,
-          html: buildWelcomeHtml(ev, 'your team', 'TEAMCODE'),
+          subject: `[Blast copy - ${sent} teams${failed.length ? ` - ${failed.length} FAILED` : ''}] Welcome to ${ev.name} - Important Info for This Weekend`,
+          html: (failed.length ? `<p style="color:#c0392b;font-family:Arial,sans-serif;"><b>Failed to send to: ${failed.map(esc).join(', ')}</b></p>` : '') + buildWelcomeHtml(ev, 'your team', 'TEAMCODE'),
         }),
       });
     } catch {}
   }
-  return { teams: teams.length, sent, skipped };
+  return { teams: teams.length, sent, skipped, failed };
 }
 
 export async function runEventWelcomeSweep(env: any): Promise<void> {
