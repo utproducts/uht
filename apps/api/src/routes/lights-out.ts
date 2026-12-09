@@ -1686,6 +1686,43 @@ lightsOutRoutes.post('/admin/requests/:id/switch-city', authMiddleware, requireR
   return c.json({ success: true, data: { id, location: to, from, emailed } });
 });
 
+// One-family ST. LOUIS invite from the Global Waitlist: a spot opened, so
+// this family skips the sold-out wall via the private register page.
+// Stamps stl_invite_sent_at; safe to resend.
+const stlInviteEmail = (row: any) => {
+  const first = String(row.player_name || '').trim().split(/\s+/)[0] || 'your player';
+  return {
+    subject: `A St. Louis spot opened - ${row.player_name} can register now`,
+    html: emailShell(`
+      <p style="margin:0 0 14px;text-align:center;"><span style="display:inline-block;background:#04091a;border:1px solid rgba(57,255,20,.6);border-radius:10px;padding:12px 26px;font-size:17px;font-weight:bold;letter-spacing:2px;color:#39ff14;">ST. LOUIS</span></p>
+      <p style="margin:0 0 14px;">Hi ${row.parent_name},</p>
+      <p style="margin:0 0 14px;"><b style="color:#39ff14;">A spot just opened in Lights Out St. Louis - and it goes to ${first}.</b> St. Louis sold out in 7 days, and the waitlist gets every opened spot first. This is that email.</p>
+      <p style="margin:0 0 14px;"><b style="color:#7fd8ff;">June 11-13, 2027 in St. Louis.</b> Dark arena, glowing ice - $550 per player, or a $200 non-refundable deposit holds the spot. Every player keeps the custom glow jerseys, collector stick, glow puck, tee and duffle.</p>
+      <p style="margin:0 0 16px;text-align:center;">
+        <a href="${privatePageUrl('stl')}" style="display:inline-block;background:#39ff14;color:#04091a;text-decoration:none;font-weight:bold;padding:14px 36px;border-radius:10px;font-size:15px;">REGISTER ${String(first).toUpperCase()} NOW</a>
+      </p>
+      <p style="margin:0;color:#ffb84d;font-size:13px;font-weight:bold;">This private link skips the waitlist entirely - but the spot is only held by registering. First come, first served.</p>
+    `, STL_LOGO),
+  };
+};
+lightsOutRoutes.post('/admin/requests/:id/stl-invite', authMiddleware, requireRole('admin', 'director'), async (c) => {
+  const db = c.env.DB;
+  try { await db.prepare('ALTER TABLE lights_out_registrations ADD COLUMN stl_invite_sent_at TEXT').run(); } catch {}
+  const row = await db.prepare(
+    `SELECT id, player_name, parent_name, email FROM lights_out_registrations WHERE id = ?`
+  ).bind(c.req.param('id')).first<any>();
+  if (!row) return c.json({ success: false, error: 'Registration not found' }, 404);
+  if (!row.email) return c.json({ success: false, error: 'No email on this registration' }, 400);
+  const supp = await unsubscribedSet(db, [row.email]);
+  if (supp.has(String(row.email).toLowerCase())) {
+    return c.json({ success: false, error: 'This family unsubscribed from emails - not sent' }, 400);
+  }
+  const m = stlInviteEmail(row);
+  await sendEmail(c.env, row.email, m.subject, m.html);
+  await db.prepare(`UPDATE lights_out_registrations SET stl_invite_sent_at = datetime('now') WHERE id = ?`).bind(row.id).run();
+  return c.json({ success: true, data: { to: row.email } });
+});
+
 lightsOutRoutes.post('/admin/requests/:id/chicago-invite', authMiddleware, requireRole('admin', 'director'), async (c) => {
   const db = c.env.DB;
   const row = await db.prepare(

@@ -66,12 +66,13 @@ export default function LightsOutAdminPage() {
   const setRows = setAllRows;
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
-  const [filter, setFilter] = useState<'all' | 'registered' | 'incomplete' | 'pending' | 'approved' | 'denied' | 'requests' | 'code_sent' | 'waitlist' | 'refunded'>('all');
+  const [filter, setFilter] = useState<'all' | 'registered' | 'incomplete' | 'pending' | 'approved' | 'denied' | 'requests' | 'code_sent' | 'refunded'>('all');
   // Clicking a division card narrows the whole table to that age group -
   // the first step toward building teams per division
   const [divFilter, setDivFilter] = useState<string | null>(null);
   const [q, setQ] = useState('');
-  const [tab, setTab] = useState<'registrations' | 'teams' | 'swag' | 'jerseys' | 'schedule'>('registrations');
+  const [tab, setTab] = useState<'registrations' | 'waitlist' | 'teams' | 'swag' | 'jerseys' | 'schedule'>('registrations');
+  const [wq, setWq] = useState(''); // Global Waitlist search
   const [teamDiv, setTeamDiv] = useState<string | null>(null);
   const [swagItems, setSwagItems] = useState<any[]>([]);
   const [swagLoaded, setSwagLoaded] = useState(false);
@@ -204,6 +205,20 @@ export default function LightsOutAdminPage() {
       const res = await fetch(`${API}/admin/requests/${r.id}/chicago-invite`, { method: 'POST', headers: hdrs() });
       const j = await res.json();
       if (j.success) setRows(prev => prev.map(x => x.id === r.id ? { ...x, chicago_invite_sent_at: new Date().toISOString() } : x));
+      else window.alert(j.error || 'Send failed.');
+    } catch { window.alert('Send failed - try again.'); }
+    setChicagoBusy(null);
+  };
+
+  // One-family ST. LOUIS invite from the Global Waitlist: emails the private
+  // register link (a spot opened). Stamp flips the button to Resend.
+  const inviteToStl = async (r: any, resend = false) => {
+    if (!window.confirm(`${resend ? 'Resend' : 'Send'} the St. Louis spot-opened invite to ${r.parent_name} (${r.email}) for ${r.player_name}? They get the private register link and can pay right away.`)) return;
+    setChicagoBusy(r.id);
+    try {
+      const res = await fetch(`${API}/admin/requests/${r.id}/stl-invite`, { method: 'POST', headers: hdrs() });
+      const j = await res.json();
+      if (j.success) setRows(prev => prev.map(x => x.id === r.id ? { ...x, stl_invite_sent_at: new Date().toISOString() } : x));
       else window.alert(j.error || 'Send failed.');
     } catch { window.alert('Send failed - try again.'); }
     setChicagoBusy(null);
@@ -376,24 +391,24 @@ export default function LightsOutAdminPage() {
   // Request lifecycle: Requests = waiting on review. Approving moves them to
   // Code Sent. Registering moves them to Registered. Nothing stays behind,
   // so a zero Requests pill means nothing is being missed.
-  const counts = { all: rows.length, registered: 0, incomplete: 0, pending: 0, approved: 0, denied: 0, requests: 0, code_sent: 0, waitlist: 0, refunded: 0 } as Record<string, number>;
-  for (const r of rows) {
+  // Waitlist families live on the Global Waitlist tab now, not here
+  const regRows = rows.filter(r => r.status !== 'waitlist' && r.status !== 'goalie_waitlist');
+  const counts = { all: regRows.length, registered: 0, incomplete: 0, pending: 0, approved: 0, denied: 0, requests: 0, code_sent: 0, refunded: 0 } as Record<string, number>;
+  for (const r of regRows) {
     if (r.status === 'invite_requested') counts.requests++;
     else if (r.status === 'invite_approved') counts.code_sent++;
-    else if (r.status === 'goalie_waitlist' || r.status === 'waitlist') counts.waitlist++;
     else if (r.status === 'denied' || r.status === 'invite_denied') counts.denied++;
     else counts[r.status] = (counts[r.status] || 0) + 1;
     if (isPaid(r)) counts.registered++;
     else if (!isReq(r) && r.status !== 'goalie_waitlist' && r.status !== 'waitlist' && r.status !== 'refunded') counts.incomplete++;
   }
   const needle = q.trim().toLowerCase();
-  const visible = rows.filter(r => {
+  const visible = regRows.filter(r => {
     if (divFilter && (r.age_level || divisionOf(r.birth_year)) !== divFilter) return false;
     if (needle && !`${r.player_name || ''} ${r.parent_name || ''} ${r.email || ''} ${r.team_name || ''} ${r.invite_code || ''}`.toLowerCase().includes(needle)) return false;
     if (filter === 'all') return true;
     if (filter === 'requests') return r.status === 'invite_requested';
     if (filter === 'code_sent') return r.status === 'invite_approved';
-    if (filter === 'waitlist') return r.status === 'goalie_waitlist' || r.status === 'waitlist';
     if (filter === 'denied') return r.status === 'denied' || r.status === 'invite_denied';
     if (filter === 'registered') return isPaid(r);
     if (filter === 'incomplete') return !isReq(r) && !isPaid(r) && r.status !== 'goalie_waitlist' && r.status !== 'waitlist' && r.status !== 'refunded';
@@ -468,7 +483,7 @@ export default function LightsOutAdminPage() {
 
       {/* Platform menu - one bar across the top, each section is a tab */}
       <div className="flex flex-wrap gap-1 mb-6 border-b border-[#e8e8ed]">
-        {([['registrations', 'Registrations'], ['teams', 'Teams'], ['swag', 'Swag'], ['jerseys', 'Jerseys'], ['schedule', 'Schedule']] as const).map(([k, label]) => (
+        {([['registrations', 'Registrations'], ['waitlist', 'Global Waitlist'], ['teams', 'Teams'], ['swag', 'Swag'], ['jerseys', 'Jerseys'], ['schedule', 'Schedule']] as const).map(([k, label]) => (
           <button key={k} onClick={() => setTab(k)}
             className={`px-5 py-2.5 text-sm font-bold rounded-t-xl border-b-2 -mb-px transition ${tab === k
               ? 'border-[#003e79] text-[#003e79] bg-[#f0f7ff]'
@@ -777,10 +792,10 @@ export default function LightsOutAdminPage() {
             </button>
           )}
         </div>
-        {(['all', 'registered', 'pending', 'requests', 'code_sent', 'waitlist', 'incomplete', 'refunded', 'denied'] as const).map(fk => (
+        {(['all', 'registered', 'pending', 'requests', 'code_sent', 'incomplete', 'refunded', 'denied'] as const).map(fk => (
           <button key={fk} onClick={() => { setFilter(fk); setShowAll(false); }}
             className={`px-4 py-1.5 rounded-full text-sm font-semibold border transition ${filter === fk ? 'bg-[#003e79] text-white border-[#003e79]' : 'bg-white text-[#3d3d3d] border-[#e8e8ed] hover:border-[#003e79]/40'}`}>
-            {fk === 'all' ? 'All' : fk === 'code_sent' ? 'Code Sent' : fk === 'waitlist' ? 'Waitlist' : fk === 'pending' ? 'Needs Approval' : fk[0].toUpperCase() + fk.slice(1)} ({counts[fk] || 0})
+            {fk === 'all' ? 'All' : fk === 'code_sent' ? 'Code Sent' : fk === 'pending' ? 'Needs Approval' : fk[0].toUpperCase() + fk.slice(1)} ({counts[fk] || 0})
           </button>
         ))}
       </div>
@@ -1110,6 +1125,99 @@ export default function LightsOutAdminPage() {
       </>}
 
       {/* ============ TEAMS TAB - build balanced rosters per division ============ */}
+      {/* GLOBAL WAITLIST - one list across both cities (Chad, 12/8/26).
+          A family drops off automatically the moment any registration of
+          theirs (either city, matched by email) is paid or approved. */}
+      {tab === 'waitlist' && loaded && (() => {
+        const registeredEmails = new Set<string>();
+        for (const r of allRows) {
+          if ((r.paid_at || r.status === 'approved' || r.status === 'pending') && r.email) registeredEmails.add(String(r.email).toLowerCase());
+        }
+        const isWait = (r: any) => r.status === 'waitlist' || r.status === 'goalie_waitlist';
+        const allWait = allRows.filter(isWait);
+        const removed = allWait.filter(r => registeredEmails.has(String(r.email || '').toLowerCase()));
+        const needleW = wq.trim().toLowerCase();
+        const waiting = allWait
+          .filter(r => !registeredEmails.has(String(r.email || '').toLowerCase()))
+          .filter(r => !needleW || `${r.player_name || ''} ${r.parent_name || ''} ${r.email || ''} ${r.team_name || ''}`.toLowerCase().includes(needleW))
+          .sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')));
+        return (
+          <div>
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+              <div>
+                <p className="text-sm text-[#6e6e73]">
+                  <b className="text-[#1d1d1f]">{waiting.length}</b> waiting across both cities, first in line first.
+                  {removed.length > 0 && <> <b className="text-[#1d7a3e]">{removed.length}</b> registered and came off the list automatically.</>}
+                </p>
+              </div>
+              <input value={wq} onChange={(e) => setWq(e.target.value)} placeholder="Search player, parent, email..."
+                className="px-4 py-2 rounded-xl border border-[#e8e8ed] text-sm w-64 focus:outline-none focus:border-[#003e79]" />
+            </div>
+            {waiting.length === 0 ? (
+              <p className="text-sm text-[#6e6e73] py-10 text-center">Nobody is waiting right now{removed.length ? ' - everyone who was here has registered' : ''}.</p>
+            ) : (
+              <div className="bg-white rounded-2xl border border-[#e8e8ed] overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="bg-[#f8f8fa] text-left text-[11px] uppercase tracking-wide text-[#86868b]">
+                      <th className="px-4 py-2.5">#</th>
+                      <th className="px-4 py-2.5">Player</th>
+                      <th className="px-4 py-2.5">Division</th>
+                      <th className="px-4 py-2.5">Parent / contact</th>
+                      <th className="px-4 py-2.5">Type</th>
+                      <th className="px-4 py-2.5">Joined</th>
+                      <th className="px-4 py-2.5 text-right">Invite</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {waiting.map((r: any, i: number) => {
+                      const div = (r.age_level as string) || divisionOf(r.birth_year) || '';
+                      return (
+                        <tr key={r.id} className="border-t border-[#f0f0f2] align-top">
+                          <td className="px-4 py-3 text-[#86868b]">{i + 1}</td>
+                          <td className="px-4 py-3">
+                            <span className="font-semibold text-[#1d1d1f]">{r.player_name || '-'}</span>
+                            {r.team_name && <span className="block text-[12px] text-[#6e6e73]">{r.team_name}</span>}
+                          </td>
+                          <td className="px-4 py-3 text-[#1d1d1f]">
+                            {div ? div[0].toUpperCase() + div.slice(1) : '-'}
+                            {r.birth_year && <span className="block text-[12px] text-[#6e6e73]">{r.birth_year}{r.position ? ` · ${r.position}` : ''}</span>}
+                            {!r.birth_year && r.position && <span className="block text-[12px] text-[#6e6e73]">{r.position}</span>}
+                          </td>
+                          <td className="px-4 py-3">
+                            <span className="text-[#1d1d1f]">{r.parent_name || '-'}</span>
+                            <span className="block text-[12px] text-[#6e6e73]">{r.email || 'no email'}{r.phone ? ` · ${r.phone}` : ''}</span>
+                          </td>
+                          <td className="px-4 py-3 whitespace-nowrap">
+                            <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border ${r.status === 'goalie_waitlist' ? 'bg-orange-50 text-orange-700 border-orange-200' : 'bg-[#f0f7ff] text-[#0a6ebd] border-[#bfe0f5]'}`}>
+                              {r.status === 'goalie_waitlist' ? 'GOALIE' : 'SOLD OUT'}
+                            </span>
+                            <span className="block text-[11px] text-[#86868b] mt-0.5">from {(r.location || 'stl') === 'chicago' ? 'Chicago' : 'St. Louis'}</span>
+                          </td>
+                          <td className="px-4 py-3 text-[12px] text-[#6e6e73] whitespace-nowrap">{String(r.created_at || '').slice(0, 10) || '-'}</td>
+                          <td className="px-4 py-3">
+                            <div className="flex flex-col items-end gap-1.5 whitespace-nowrap">
+                            <button onClick={() => inviteToStl(r, !!r.stl_invite_sent_at)} disabled={chicagoBusy === r.id || !r.email}
+                              className={`px-3 py-1.5 rounded-lg text-[11px] font-bold border transition disabled:opacity-40 ${r.stl_invite_sent_at ? 'bg-white text-[#86868b] border-[#e8e8ed] hover:border-[#003e79]/40' : 'bg-[#003e79] text-white border-[#003e79] hover:brightness-110'}`}>
+                              {r.stl_invite_sent_at ? `Resend St. Louis (sent ${String(r.stl_invite_sent_at).slice(5, 10)})` : 'Invite to St. Louis'}
+                            </button>
+                            <button onClick={() => inviteToChicago(r, !!(r.chicago_invite_sent_at && r.chicago_invite_sent_at !== 'skipped-unsubscribed'))} disabled={chicagoBusy === r.id || !r.email}
+                              className={`px-3 py-1.5 rounded-lg text-[11px] font-bold border transition disabled:opacity-40 ${r.chicago_invite_sent_at && r.chicago_invite_sent_at !== 'skipped-unsubscribed' ? 'bg-white text-[#86868b] border-[#e8e8ed] hover:border-[#0077b0]/40' : 'bg-[#0077b0] text-white border-[#0077b0] hover:brightness-110'}`}>
+                              {r.chicago_invite_sent_at && r.chicago_invite_sent_at !== 'skipped-unsubscribed' ? `Resend Chicago (sent ${String(r.chicago_invite_sent_at).slice(5, 10)})` : 'Invite to Chicago'}
+                            </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
       {tab === 'teams' && loaded && (() => {
         const paid = rows.filter((r: any) => isPaid(r));
         if (paid.length === 0) return <div className="bg-white rounded-2xl shadow-sm border border-[#e8e8ed] p-10 text-center text-sm text-[#86868b]">No paid registrations yet.</div>;
