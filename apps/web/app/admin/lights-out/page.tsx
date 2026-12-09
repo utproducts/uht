@@ -211,6 +211,37 @@ export default function LightsOutAdminPage() {
     setChicagoBusy(null);
   };
 
+  // Club team cross-reference: inline edit on the expanded panel. The scan
+  // button on the Teams tab fills blanks from scoresheets/rosters.
+  const [clubEdit, setClubEdit] = useState<string | null>(null);
+  const [clubVal, setClubVal] = useState('');
+  const saveClubTeam = async (r: any) => {
+    setBusyRow(r.id);
+    try {
+      const res = await fetch(`${API}/admin/requests/${r.id}/club-team`, {
+        method: 'POST', headers: { ...hdrs(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ clubTeam: clubVal.trim() }),
+      });
+      const j = await res.json();
+      if (j.success) {
+        setRows(prev => prev.map(x => x.id === r.id ? { ...x, club_team: clubVal.trim() || null, club_team_source: clubVal.trim() ? 'manual' : null } : x));
+        setClubEdit(null);
+      } else window.alert(j.error || 'Save failed.');
+    } catch { window.alert('Save failed - try again.'); }
+    setBusyRow(null);
+  };
+  const scanClubTeams = async () => {
+    setBusyRow('club-scan');
+    try {
+      const res = await fetch(`${API}/admin/club-team-scan`, { method: 'POST', headers: hdrs() });
+      const j = await res.json();
+      if (j.success) { window.alert(`Checked ${j.data.scanned} players without a club team - matched ${j.data.matched} from scoresheets and rosters.`); load(); }
+      else window.alert(j.error || 'Scan failed.');
+    } catch { window.alert('Scan failed - try again.'); }
+    setBusyRow(null);
+  };
+  const [busyRow, setBusyRow] = useState<string | null>(null);
+
   // One-family ST. LOUIS invite from the Global Waitlist: emails the private
   // register link (a spot opened). Stamp flips the button to Resend.
   const inviteToStl = async (r: any, resend = false) => {
@@ -1026,6 +1057,28 @@ export default function LightsOutAdminPage() {
                           <span className={`inline-block ml-1.5 text-[11px] font-bold border rounded-full px-2.5 py-0.5 uppercase ${chi.cls}`}>{chi.label}</span>
                         )}
                         <p className="text-[#3d3d3d]">{r.team_name}{r.birth_year ? ` · ${r.birth_year}` : ''}{r.position ? ` · ${r.position}` : ''}</p>
+                        {clubEdit === r.id ? (
+                          <span className="flex items-center gap-1.5">
+                            <input value={clubVal} onChange={(e) => setClubVal(e.target.value)} placeholder="Exact club team"
+                              className="border border-[#c7c7cc] rounded-lg px-2 py-1 text-xs w-56 focus:outline-none focus:border-[#003e79]" autoFocus
+                              onKeyDown={(e) => { if (e.key === 'Enter') saveClubTeam(r); if (e.key === 'Escape') setClubEdit(null); }} />
+                            <button onClick={() => saveClubTeam(r)} disabled={busyRow === r.id} className="text-[11px] font-bold text-white bg-[#003e79] rounded-lg px-2.5 py-1 disabled:opacity-50">Save</button>
+                            <button onClick={() => setClubEdit(null)} className="text-[11px] font-bold text-[#6e6e73]">Cancel</button>
+                          </span>
+                        ) : (
+                          <p className="text-xs">
+                            <span className="text-[#6e6e73]">Club team: </span>
+                            {r.club_team
+                              ? <b className="text-[#0a6ebd]">{r.club_team}</b>
+                              : <span className="text-amber-600 font-semibold">not matched yet</span>}
+                            {r.club_team && r.club_team_source && r.club_team_source !== 'manual' && (
+                              <span className="text-[#86868b]"> · {r.club_team_source === 'scoresheet' ? 'from their event scoresheet' : r.club_team_source === 'scoresheet-other-event' ? 'from another event scoresheet' : 'from club roster'}</span>
+                            )}
+                            {r.club_team_source === 'manual' && <span className="text-[#86868b]"> · entered by staff</span>}
+                            <button onClick={() => { setClubEdit(r.id); setClubVal(r.club_team || ''); }}
+                              className="ml-2 text-[11px] font-bold text-[#0077b0] underline underline-offset-2">edit</button>
+                          </p>
+                        )}
                         {(r.jersey_size || r.tee_size || r.jersey_number_request || r.jersey_name) ? (
                           <p className="text-xs font-semibold text-[#0a6ebd]">
                             On the jersey: {(r.jersey_name || '(no name)')}{r.jersey_number_request ? ` #${r.jersey_number_request}` : ''} · {r.jersey_size ? `Jersey ${r.jersey_size}` : 'Jersey size missing'} · {r.tee_size ? `Tee ${r.tee_size}` : 'Tee size missing'}
@@ -1268,7 +1321,12 @@ export default function LightsOutAdminPage() {
                   {d} ({(byDiv[d] || []).length})
                 </button>
               ))}
+              <button onClick={scanClubTeams} disabled={busyRow === 'club-scan'}
+                className="ml-auto px-4 py-1.5 rounded-full text-sm font-semibold border border-[#0077b0] text-[#0077b0] bg-white hover:bg-[#f0fbff] transition disabled:opacity-50">
+                {busyRow === 'club-scan' ? 'Matching...' : 'Match club teams'}
+              </button>
             </div>
+            <p className="text-[11px] text-[#86868b] -mt-2 mb-4">The blue line under each player is their club team, matched from our scoresheets and rosters - spread the strong clubs around. Fix any under the player on the Registrations tab.</p>
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {teamNames.map(t => {
                 const list = teams[t];
@@ -1285,6 +1343,7 @@ export default function LightsOutAdminPage() {
                           <p className="text-[13px] font-semibold text-[#1d1d1f] truncate">
                             {r.player_name}
                             <span className="text-[11px] font-bold text-[#86868b] ml-1.5">{posOf(r.position)}{r.birth_year ? ` · ${r.birth_year}` : ''}</span>
+                            {r.club_team && <span className="block text-[11px] font-semibold text-[#0a6ebd] truncate">{r.club_team}</span>}
                           </p>
                           <button onClick={() => assignTeam(r.id, null)} title="Remove from team"
                             className="w-5 h-5 rounded-full bg-[#f0f0f2] text-[#6e6e73] text-[11px] font-bold leading-none hover:bg-red-100 hover:text-red-600 shrink-0">×</button>
@@ -1313,6 +1372,7 @@ export default function LightsOutAdminPage() {
                       <p className="text-[13px] font-semibold text-[#1d1d1f] truncate">
                         {r.player_name}
                         <span className="text-[11px] font-bold text-[#86868b] ml-1.5">{posOf(r.position)}{r.birth_year ? ` · ${r.birth_year}` : ''}</span>
+                        {r.club_team && <span className="block text-[11px] font-semibold text-[#0a6ebd] truncate">{r.club_team}</span>}
                       </p>
                       <select value="" onChange={e => { const v = e.target.value; if (v === '__new__') newTeam(r.id); else if (v) assignTeam(r.id, v); }}
                         className="border border-[#e0e0e5] rounded-lg px-1.5 py-1 text-[11px] bg-white shrink-0">

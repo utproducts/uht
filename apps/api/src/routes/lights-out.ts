@@ -1705,6 +1705,91 @@ const stlInviteEmail = (row: any) => {
     `, STL_LOGO),
   };
 };
+// CLUB TEAM CROSS-REFERENCE (Chad, 12/8/26): the exact club team each
+// registered player skates for, matched from our own Three Stars scoresheet
+// records (which carry team_id) and club rosters. Used on the Teams tab to
+// spread talent evenly across Lights Out teams. Staff can override by hand;
+// the scan never overwrites a value that is already set.
+const normName = (v: any) => String(v || '').toLowerCase().replace(/[^a-z ]/g, '').replace(/\s+/g, ' ').trim();
+
+lightsOutRoutes.post('/admin/requests/:id/club-team', authMiddleware, requireRole('admin', 'director'), async (c) => {
+  const db = c.env.DB;
+  try { await db.prepare('ALTER TABLE lights_out_registrations ADD COLUMN club_team TEXT').run(); } catch {}
+  try { await db.prepare('ALTER TABLE lights_out_registrations ADD COLUMN club_team_source TEXT').run(); } catch {}
+  const body = await c.req.json<any>().catch(() => ({}));
+  const val = String(body?.clubTeam || '').trim().slice(0, 120);
+  await db.prepare(`UPDATE lights_out_registrations SET club_team = ?, club_team_source = ? WHERE id = ?`)
+    .bind(val || null, val ? 'manual' : null, c.req.param('id')).run();
+  return c.json({ success: true, data: { clubTeam: val || null } });
+});
+
+lightsOutRoutes.post('/admin/club-team-scan', authMiddleware, requireRole('admin', 'director'), async (c) => {
+  const db = c.env.DB;
+  try { await db.prepare('ALTER TABLE lights_out_registrations ADD COLUMN club_team TEXT').run(); } catch {}
+  try { await db.prepare('ALTER TABLE lights_out_registrations ADD COLUMN club_team_source TEXT').run(); } catch {}
+  const regs = (await db.prepare(`
+    SELECT id, player_name, star_event_id FROM lights_out_registrations
+    WHERE (paid_at IS NOT NULL OR status IN ('approved', 'pending'))
+      AND (club_team IS NULL OR club_team = '')
+  `).all<any>()).results || [];
+  if (!regs.length) return c.json({ success: true, data: { scanned: 0, matched: 0 } });
+
+  const stars = (await db.prepare(`
+    SELECT ts.player_name, ts.team_id, t.name as team, g.event_id, e.name as event_name
+    FROM game_three_stars ts
+    JOIN games g ON g.id = ts.game_id
+    JOIN teams t ON t.id = ts.team_id
+    LEFT JOIN events e ON e.id = g.event_id
+    WHERE ts.player_name IS NOT NULL
+  `).all<any>()).results || [];
+  const rosters = (await db.prepare(`
+    SELECT p.first_name || ' ' || p.last_name as full_name, t.name as team
+    FROM players p
+    JOIN team_players tp ON tp.player_id = p.id
+    JOIN teams t ON t.id = tp.team_id
+    WHERE COALESCE(tp.status, 'active') != 'inactive' AND COALESCE(t.is_active, 1) = 1
+  `).all<any>()).results || [];
+
+  const starsByName = new Map<string, any[]>();
+  for (const st of stars) {
+    const k = normName(st.player_name);
+    if (!starsByName.has(k)) starsByName.set(k, []);
+    starsByName.get(k)!.push(st);
+  }
+  const rosterByName = new Map<string, Set<string>>();
+  for (const r of rosters) {
+    const k = normName(r.full_name);
+    if (!rosterByName.has(k)) rosterByName.set(k, new Set());
+    rosterByName.get(k)!.add(r.team);
+  }
+
+  const updates: any[] = [];
+  let matched = 0;
+  for (const rg of regs) {
+    const n = normName(rg.player_name);
+    let club: string | null = null; let source: string | null = null;
+    const hits = starsByName.get(n) || [];
+    const own = hits.filter(h => h.event_id === rg.star_event_id);
+    const pick = (list: any[]) => {
+      const count = new Map<string, number>();
+      for (const h of list) count.set(h.team, (count.get(h.team) || 0) + 1);
+      return [...count.entries()].sort((a, b) => b[1] - a[1])[0][0];
+    };
+    if (own.length) { club = pick(own); source = 'scoresheet'; }
+    else if (hits.length) { club = pick(hits); source = 'scoresheet-other-event'; }
+    else {
+      const ros = rosterByName.get(n);
+      if (ros && ros.size) { club = [...ros][0]; source = ros.size > 1 ? 'roster-multiple' : 'roster'; }
+    }
+    if (club) {
+      matched++;
+      updates.push(db.prepare(`UPDATE lights_out_registrations SET club_team = ?, club_team_source = ? WHERE id = ?`).bind(club, source, rg.id));
+    }
+  }
+  for (let i = 0; i < updates.length; i += 50) await db.batch(updates.slice(i, i + 50));
+  return c.json({ success: true, data: { scanned: regs.length, matched } });
+});
+
 lightsOutRoutes.post('/admin/requests/:id/stl-invite', authMiddleware, requireRole('admin', 'director'), async (c) => {
   const db = c.env.DB;
   try { await db.prepare('ALTER TABLE lights_out_registrations ADD COLUMN stl_invite_sent_at TEXT').run(); } catch {}
