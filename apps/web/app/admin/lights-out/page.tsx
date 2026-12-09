@@ -139,6 +139,16 @@ export default function LightsOutAdminPage() {
   };
   useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Standing private register links (bypass sold-out + star/code), one per
+  // city, shown beside the city switcher with a copy button
+  const [privateLinks, setPrivateLinks] = useState<Record<string, string>>({});
+  const [privateCopied, setPrivateCopied] = useState<string | null>(null);
+  useEffect(() => {
+    fetch(`${API}/admin/private-links`, { headers: hdrs() }).then(r => r.json()).then(j => {
+      if (j.success) setPrivateLinks(Object.fromEntries((j.data || []).map((l: any) => [l.city, l.url])));
+    }).catch(() => {});
+  }, []);
+
   // Chicago launch: announce the second location to the sold-out waitlist.
   // The endpoint is idempotent (chicago_invite_sent_at per row), sends in
   // batches, and skips anyone already paid for Chicago or unsubscribed.
@@ -430,13 +440,29 @@ export default function LightsOutAdminPage() {
           </p>
         </div>
         {/* City switcher - every tab below shows only the selected city */}
-        <div className="flex rounded-xl border border-[#e8e8ed] overflow-hidden text-sm font-bold self-start">
-          {([['stl', 'St. Louis'], ['chicago', 'Chicago']] as const).map(([k, label]) => (
-            <button key={k} onClick={() => { setLoc(k); setDivFilter(null); setFilter('all'); setShowAll(false); }}
-              className={`px-5 py-2.5 transition ${loc === k ? 'bg-[#003e79] text-white' : 'bg-white text-[#003e79] hover:bg-[#f0f7ff]'}`}>
-              {label}
+        <div className="flex flex-col items-end gap-2 self-start">
+          <div className="flex rounded-xl border border-[#e8e8ed] overflow-hidden text-sm font-bold">
+            {([['stl', 'St. Louis'], ['chicago', 'Chicago']] as const).map(([k, label]) => (
+              <button key={k} onClick={() => { setLoc(k); setDivFilter(null); setFilter('all'); setShowAll(false); }}
+                className={`px-5 py-2.5 transition ${loc === k ? 'bg-[#003e79] text-white' : 'bg-white text-[#003e79] hover:bg-[#f0f7ff]'}`}>
+                {label}
+              </button>
+            ))}
+          </div>
+          {/* Private register link: bypasses sold-out and the star/code
+              requirement - send it only to families staff hand-picked */}
+          {privateLinks[loc] && (
+            <button onClick={() => {
+              navigator.clipboard?.writeText(privateLinks[loc]).then(() => {
+                setPrivateCopied(loc);
+                setTimeout(() => setPrivateCopied(null), 2500);
+              }).catch(() => window.prompt('Copy the private register link:', privateLinks[loc]));
+            }}
+              title={privateLinks[loc]}
+              className="px-3 py-1.5 rounded-lg bg-white border border-[#0077b0] text-[#0077b0] text-[11px] font-bold hover:bg-[#f0fbff] transition">
+              {privateCopied === loc ? 'Copied - paste into an email' : `Copy private register link (${loc === 'stl' ? 'St. Louis' : 'Chicago'})`}
             </button>
-          ))}
+          )}
         </div>
       </div>
 

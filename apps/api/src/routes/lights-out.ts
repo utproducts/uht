@@ -120,6 +120,17 @@ const LOCATIONS: Record<LocKey, {
     productSuffix: ' - Chicago',
   },
 };
+// PRIVATE REGISTER LINKS (Chad, 12/8/26): a standing per-city key that
+// bypasses the sold-out gate and the star/invite-code requirement, for
+// hand-picked families. The link lives on the admin dashboard; rotate a key
+// here if one leaks (old links die instantly).
+const PRIVATE_KEYS: Record<LocKey, string> = {
+  stl: 'GLOW-PRIV-STL-K4T7M2X9',
+  chicago: 'GLOW-PRIV-CHI-W9R3D8J4',
+};
+const privatePageUrl = (loc: LocKey) =>
+  `https://ultimatetournaments.com/lights-out/private/?city=${loc}&key=${PRIVATE_KEYS[loc]}`;
+
 const locOf = (v?: string | null): typeof LOCATIONS[LocKey] => (v === 'chicago' ? LOCATIONS.chicago : LOCATIONS.stl);
 
 const GOALIE_CAPS: { div: string; min: number; max: number; cap: number }[] = [
@@ -152,7 +163,8 @@ const registerSchema = z.object({
   phone: z.string().max(30).optional(),
   payType: z.enum(['full', 'deposit']).default('full'),
   location: z.enum(['stl', 'chicago']).optional(),
-}).refine(b => b.starEventId || b.inviteCode, { message: 'Pick the event where the star was earned, or enter your invite code.' });
+  privateKey: z.string().max(40).optional(),
+}).refine(b => b.starEventId || b.inviteCode || b.privateKey, { message: 'Pick the event where the star was earned, or enter your invite code.' });
 
 // Invite requests from players WITHOUT a Three Stars selection — stored for
 // staff review, no payment. First spots always go to star earners.
@@ -301,7 +313,11 @@ lightsOutRoutes.post('/waitlist', zValidator('json', waitlistSchema), async (c) 
 lightsOutRoutes.post('/register', zValidator('json', registerSchema), async (c) => {
   const b = c.req.valid('json');
   const loc = locOf(b.location);
-  if (loc.soldOut) {
+  const viaPrivate = !!b.privateKey;
+  if (viaPrivate && b.privateKey !== PRIVATE_KEYS[loc.key]) {
+    return c.json({ success: false, error: 'This private link is not valid anymore. Reply to the email that sent it and we will get you a fresh one.' }, 403);
+  }
+  if (loc.soldOut && !viaPrivate) {
     return c.json({
       success: false, soldOut: true,
       error: 'The Lights Out Invitational is completely SOLD OUT - every spot was claimed in 7 days. Join the waitlist: if a spot opens or our second location is announced, the waitlist gets the first opportunity to register.',
@@ -334,6 +350,39 @@ lightsOutRoutes.post('/register', zValidator('json', registerSchema), async (c) 
       // The page the code is redeemed on decides the event: a code issued for
       // St. Louis that staff later points at Chicago just works there
       loc.key, id).run();
+  } else if (viaPrivate && !b.starEventId) {
+    // Private-link path: staff invited this family directly. No star or
+    // code required; goalie caps still hold (they protect the event format).
+    const gcap = goalieCapFor(b.birthYear, b.position);
+    if (gcap) {
+      const held = await db.prepare(`
+        SELECT COUNT(*) as n FROM lights_out_registrations
+        WHERE position = 'Goalie' AND status IN ('pending', 'approved')
+          AND COALESCE(location,'stl') = ?
+          AND CAST(birth_year AS INTEGER) BETWEEN ? AND ?
+      `).bind(loc.key, gcap.min, gcap.max).first<any>();
+      if ((held?.n || 0) >= gcap.cap) {
+        return c.json({
+          success: false,
+          goalieWaitlist: true,
+          error: `${gcap.div} goalie spots are sold out even on the private list - reply to the email that sent you this link and we will sort it out.`,
+        }, 409);
+      }
+    }
+    const dup = await db.prepare(
+      `SELECT id, status FROM lights_out_registrations WHERE LOWER(player_name) = LOWER(?) AND LOWER(email) = LOWER(?) AND COALESCE(location,'stl') = ? AND status != 'denied'`
+    ).bind(b.playerName.trim(), b.email.trim(), loc.key).first<any>();
+    if (dup && dup.status !== 'pending_payment') {
+      return c.json({ success: false, error: 'This player is already registered. Check your email, or reach out and we will help.' }, 409);
+    }
+    if (dup) await db.prepare('DELETE FROM lights_out_registrations WHERE id = ?').bind(dup.id).run();
+
+    id = crypto.randomUUID().replace(/-/g, '');
+    await db.prepare(`
+      INSERT INTO lights_out_registrations (id, player_name, jersey_number, team_name, star_event_id, birth_year, position, jersey_size, tee_size, parent_name, email, phone, status, star_verified, payment_plan, location, notes)
+      VALUES (?, ?, ?, ?, 'private-link', ?, ?, ?, ?, ?, ?, ?, 'pending_payment', 1, ?, ?, 'Private link registration')
+    `).bind(id, b.playerName.trim(), (b.jerseyNumber || '').replace(/[^0-9]/g, '').slice(0, 2) || null, b.teamName.trim(), b.birthYear || null,
+      b.position || null, b.jerseySize || null, b.teeSize || null, b.parentName.trim(), b.email.trim().toLowerCase(), b.phone || null, b.payType, loc.key).run();
   } else {
     // Goalie cap: paid goalies hold the spots. A full division never
     // reaches Stripe - the frontend flips into waitlist mode instead.
@@ -1579,6 +1628,14 @@ lightsOutRoutes.post('/admin/chicago-waitlist-invites', authMiddleware, requireR
 // Move a player between the two Lights Out events (St. Louis <-> Chicago).
 // Payment, status, sizes and stamps ride along untouched; the share graphic
 // re-renders with the new city automatically (cache key carries the city).
+// The standing private register links, shown on the admin dashboard with a
+// copy button. Keys live server-side only.
+lightsOutRoutes.get('/admin/private-links', authMiddleware, requireRole('admin', 'director'), async (c) => {
+  return c.json({ success: true, data: (['stl', 'chicago'] as LocKey[]).map(k => ({
+    city: k, label: LOCATIONS[k].label, url: privatePageUrl(k),
+  })) });
+});
+
 lightsOutRoutes.post('/admin/requests/:id/switch-city', authMiddleware, requireRole('admin', 'director'), async (c) => {
   const id = c.req.param('id');
   const db = c.env.DB;
