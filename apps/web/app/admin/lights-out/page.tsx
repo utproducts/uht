@@ -73,6 +73,7 @@ export default function LightsOutAdminPage() {
   const [q, setQ] = useState('');
   const [tab, setTab] = useState<'registrations' | 'waitlist' | 'teams' | 'swag' | 'jerseys' | 'schedule'>('registrations');
   const [wq, setWq] = useState(''); // Global Waitlist search
+  const [wdiv, setWdiv] = useState<string | null>(null); // Global Waitlist division filter
   const [teamDiv, setTeamDiv] = useState<string | null>(null);
   const [swagItems, setSwagItems] = useState<any[]>([]);
   const [swagLoaded, setSwagLoaded] = useState(false);
@@ -1137,8 +1138,14 @@ export default function LightsOutAdminPage() {
         const allWait = allRows.filter(isWait);
         const removed = allWait.filter(r => registeredEmails.has(String(r.email || '').toLowerCase()));
         const needleW = wq.trim().toLowerCase();
-        const waiting = allWait
-          .filter(r => !registeredEmails.has(String(r.email || '').toLowerCase()))
+        const divOfRow = (r: any) => (r.age_level as string) || divisionOf(r.birth_year) || 'Unknown';
+        const stillWaiting = allWait.filter(r => !registeredEmails.has(String(r.email || '').toLowerCase()));
+        // Division pills with live counts - fill a division as spots open
+        const divCounts: Record<string, number> = {};
+        for (const r of stillWaiting) divCounts[divOfRow(r)] = (divCounts[divOfRow(r)] || 0) + 1;
+        const divOrder = ['Mite', 'Squirt', 'Pee Wee', 'Bantam', 'Midget', 'Unknown'].filter(d => divCounts[d]);
+        const waiting = stillWaiting
+          .filter(r => !wdiv || divOfRow(r) === wdiv)
           .filter(r => !needleW || `${r.player_name || ''} ${r.parent_name || ''} ${r.email || ''} ${r.team_name || ''}`.toLowerCase().includes(needleW))
           .sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')));
         return (
@@ -1146,12 +1153,24 @@ export default function LightsOutAdminPage() {
             <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
               <div>
                 <p className="text-sm text-[#6e6e73]">
-                  <b className="text-[#1d1d1f]">{waiting.length}</b> waiting across both cities, first in line first.
+                  <b className="text-[#1d1d1f]">{waiting.length}</b>{wdiv ? ` ${wdiv}` : ''} waiting across both cities, first in line first.
                   {removed.length > 0 && <> <b className="text-[#1d7a3e]">{removed.length}</b> registered and came off the list automatically.</>}
                 </p>
               </div>
               <input value={wq} onChange={(e) => setWq(e.target.value)} placeholder="Search player, parent, email..."
                 className="px-4 py-2 rounded-xl border border-[#e8e8ed] text-sm w-64 focus:outline-none focus:border-[#003e79]" />
+            </div>
+            <div className="flex flex-wrap gap-2 mb-4">
+              <button onClick={() => setWdiv(null)}
+                className={`px-4 py-1.5 rounded-full text-sm font-semibold border transition ${!wdiv ? 'bg-[#003e79] text-white border-[#003e79]' : 'bg-white text-[#3d3d3d] border-[#e8e8ed] hover:border-[#003e79]/40'}`}>
+                All ({stillWaiting.length})
+              </button>
+              {divOrder.map(d => (
+                <button key={d} onClick={() => setWdiv(wdiv === d ? null : d)}
+                  className={`px-4 py-1.5 rounded-full text-sm font-semibold border transition ${wdiv === d ? 'bg-[#003e79] text-white border-[#003e79]' : 'bg-white text-[#3d3d3d] border-[#e8e8ed] hover:border-[#003e79]/40'}`}>
+                  {d} ({divCounts[d]})
+                </button>
+              ))}
             </div>
             {waiting.length === 0 ? (
               <p className="text-sm text-[#6e6e73] py-10 text-center">Nobody is waiting right now{removed.length ? ' - everyone who was here has registered' : ''}.</p>
