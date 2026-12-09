@@ -476,7 +476,7 @@ export default function LightsOutAdminPage() {
   };
 
   return (
-    <div className="max-w-5xl mx-auto px-6 py-6">
+    <div className="max-w-[1500px] mx-auto px-6 py-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-[#1d1d1f]">Lights Out Invitational</h1>
@@ -1340,10 +1340,10 @@ export default function LightsOutAdminPage() {
                     <div className="px-4 py-2">
                       {list.map((r: any) => (
                         <div key={r.id} className="flex items-center justify-between gap-2 py-1 border-b border-[#f8f8fa] last:border-0">
-                          <p className="text-[13px] font-semibold text-[#1d1d1f] truncate">
+                          <p className="text-[13px] font-semibold text-[#1d1d1f]">
                             {r.player_name}
                             <span className="text-[11px] font-bold text-[#86868b] ml-1.5">{posOf(r.position)}{r.birth_year ? ` · ${r.birth_year}` : ''}</span>
-                            {r.club_team && <span className="block text-[11px] font-semibold text-[#0a6ebd] truncate">{r.club_team}</span>}
+                            {r.club_team && <span className="block text-[11px] font-semibold text-[#0a6ebd]">{r.club_team}</span>}
                           </p>
                           <button onClick={() => assignTeam(r.id, null)} title="Remove from team"
                             className="w-5 h-5 rounded-full bg-[#f0f0f2] text-[#6e6e73] text-[11px] font-bold leading-none hover:bg-red-100 hover:text-red-600 shrink-0">×</button>
@@ -1369,10 +1369,10 @@ export default function LightsOutAdminPage() {
                   {unassigned.length === 0 && <p className="text-xs text-[#86868b] py-2">Everyone in {sel} has a team.</p>}
                   {unassigned.map((r: any) => (
                     <div key={r.id} className="flex items-center justify-between gap-2 py-1 border-b border-[#f8f8fa] last:border-0">
-                      <p className="text-[13px] font-semibold text-[#1d1d1f] truncate">
+                      <p className="text-[13px] font-semibold text-[#1d1d1f]">
                         {r.player_name}
                         <span className="text-[11px] font-bold text-[#86868b] ml-1.5">{posOf(r.position)}{r.birth_year ? ` · ${r.birth_year}` : ''}</span>
-                        {r.club_team && <span className="block text-[11px] font-semibold text-[#0a6ebd] truncate">{r.club_team}</span>}
+                        {r.club_team && <span className="block text-[11px] font-semibold text-[#0a6ebd]">{r.club_team}</span>}
                       </p>
                       <select value="" onChange={e => { const v = e.target.value; if (v === '__new__') newTeam(r.id); else if (v) assignTeam(r.id, v); }}
                         className="border border-[#e0e0e5] rounded-lg px-1.5 py-1 text-[11px] bg-white shrink-0">
