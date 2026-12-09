@@ -1,7 +1,10 @@
 /*
   PRE-EVENT WELCOME EMAIL (Johnny's "Important Events Email", Oct 2026):
-  goes to every approved team's coaches/managers 1-3 days before an event
-  starts, with the team's own Parent/Fan code baked in. Johnny can add a
+  goes to every approved team's coaches/managers on the THURSDAY before the
+  event at 8am event-local (Chad, 12/8/26) - always Thursday, even when the
+  event starts Saturday or Sunday - with the team's own Parent/Fan code
+  baked in. If a Thursday send was ever missed (outage), a catch-up fires
+  the day before the event so no event goes without. Johnny can add a
   per-event note (events.welcome_note) from the admin Overview card before
   it fires; idempotent via events.welcome_sent_at + per-team log rows.
 */
@@ -194,8 +197,13 @@ export async function runEventWelcomeSweep(env: any): Promise<void> {
     const nowLocal = eventLocalNow(ev.timezone);
     const hour = parseInt(nowLocal.slice(11, 13), 10);
     const daysOut = Math.round((new Date(String(ev.start_date).slice(0, 10)).getTime() - new Date(nowLocal.slice(0, 10)).getTime()) / 86400000);
-    // 1-3 days before start, during the event-local working day
-    if (daysOut >= 1 && daysOut <= 3 && hour >= 9 && hour < 18) {
+    // Thursday 8am event-local, covering events that start Thu-Sun (Chad,
+    // 12/8/26). Catch-up arm: past Thursday and still unsent (outage), send
+    // the day before / day of instead of skipping the event entirely.
+    const dow = new Date(nowLocal.slice(0, 10) + 'T12:00:00Z').getUTCDay(); // 4 = Thursday
+    const thursdaySend = dow === 4 && daysOut >= 0 && daysOut <= 3;
+    const catchUpSend = dow !== 4 && daysOut >= 0 && daysOut <= 1;
+    if ((thursdaySend || catchUpSend) && hour >= 8 && hour < 18) {
       try {
         const res = await sendEventWelcome(env, ev.id);
         console.log('Event welcome sent:', ev.name, JSON.stringify(res));
