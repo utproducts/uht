@@ -7,7 +7,7 @@
   sends the "you're in" email to the parent.
 */
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
 
 const API = 'https://uht.chad-157.workers.dev/api/lights-out';
 
@@ -71,6 +71,7 @@ export default function LightsOutAdminPage() {
   // the first step toward building teams per division
   const [divFilter, setDivFilter] = useState<string | null>(null);
   const [q, setQ] = useState('');
+  const deferredQ = useDeferredValue(q);
   const [tab, setTab] = useState<'registrations' | 'waitlist' | 'teams' | 'swag' | 'jerseys' | 'schedule'>('registrations');
   const [wq, setWq] = useState(''); // Global Waitlist search
   const [wdiv, setWdiv] = useState<string | null>(null); // Global Waitlist division filter
@@ -125,6 +126,7 @@ export default function LightsOutAdminPage() {
   // times behind the spinner, and if all fail show a Retry button instead
   // of an empty page
   const [loadError, setLoadError] = useState(false);
+  const CACHE_KEY = 'lo-admin-requests-v1';
   const load = async (attempt = 0) => {
     if (attempt === 0) setLoadError(false);
     try {
@@ -133,13 +135,26 @@ export default function LightsOutAdminPage() {
       if (!j.success) throw new Error(j.error || 'load failed');
       setRows(j.data || []);
       setLoaded(true);
+      try { sessionStorage.setItem(CACHE_KEY, JSON.stringify(j.data || [])); } catch {}
     } catch {
       if (attempt < 3) { setTimeout(() => load(attempt + 1), 700 * Math.pow(2, attempt)); return; }
       setLoadError(true);
       setLoaded(true);
     }
   };
-  useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Paint instantly from the last fetch (same browser tab) while the fresh
+  // copy loads in the background - the page is opened dozens of times a day
+  // at the rink and the ~700-row payload was a spinner wait every time
+  useEffect(() => {
+    try {
+      const cached = sessionStorage.getItem(CACHE_KEY);
+      if (cached) {
+        const data = JSON.parse(cached);
+        if (Array.isArray(data) && data.length > 0) { setRows(data); setLoaded(true); }
+      }
+    } catch {}
+    load();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Standing private register links (bypass sold-out + star/code), one per
   // city, shown beside the city switcher with a copy button
@@ -434,7 +449,9 @@ export default function LightsOutAdminPage() {
     if (isPaid(r)) counts.registered++;
     else if (!isReq(r) && r.status !== 'goalie_waitlist' && r.status !== 'waitlist' && r.status !== 'refunded') counts.incomplete++;
   }
-  const needle = q.trim().toLowerCase();
+  // Deferred: typing in the search box repaints the box instantly and lets
+  // the ~150-row table re-filter a beat later, instead of blocking each key
+  const needle = deferredQ.trim().toLowerCase();
   const visible = regRows.filter(r => {
     if (divFilter && (r.age_level || divisionOf(r.birth_year)) !== divFilter) return false;
     if (needle && !`${r.player_name || ''} ${r.parent_name || ''} ${r.email || ''} ${r.team_name || ''} ${r.invite_code || ''}`.toLowerCase().includes(needle)) return false;

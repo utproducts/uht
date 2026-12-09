@@ -661,8 +661,20 @@ lightsOutRoutes.patch('/admin/swag-items/:id', authMiddleware, requireRole('admi
   });
 
 lightsOutRoutes.get('/admin/requests', authMiddleware, requireRole('admin', 'director'), async (c) => {
+  // Explicit column list, not lr.*: the table has grown ~17 bookkeeping
+  // columns (one-time email stamps, stripe session ids) the admin page never
+  // reads, and they were 40% of a ~1MB payload the page fetches on every open
   const rows = await c.env.DB.prepare(`
-    SELECT lr.*, e.name as star_event_name
+    SELECT lr.id, lr.player_name, lr.team_name, lr.birth_year, lr.position,
+      lr.parent_name, lr.email, lr.phone,
+      lr.jersey_name, lr.jersey_number, lr.jersey_number_request,
+      lr.jersey_size, lr.jersey_size_old, lr.tee_size,
+      lr.status, lr.location, lr.age_level,
+      lr.amount_paid_cents, lr.paid_at, lr.created_at,
+      lr.star_event_id, lr.star_verified, lr.invite_code, lr.notes,
+      lr.assigned_team, lr.club_team, lr.club_team_source,
+      lr.chicago_invite_sent_at, lr.stl_invite_sent_at, lr.sizes_email_sent_at,
+      e.name as star_event_name
     FROM lights_out_registrations lr
     LEFT JOIN events e ON e.id = lr.star_event_id
     ORDER BY CASE lr.status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END, lr.created_at DESC
