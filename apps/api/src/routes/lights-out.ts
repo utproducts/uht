@@ -1576,6 +1576,59 @@ lightsOutRoutes.post('/admin/chicago-waitlist-invites', authMiddleware, requireR
 // goalie-waitlist families (the blast skips them on purpose) and resends
 // after a bounce. Honors unsubscribes; stamps chicago_invite_sent_at so
 // the dashboard badge flips.
+// Move a player between the two Lights Out events (St. Louis <-> Chicago).
+// Payment, status, sizes and stamps ride along untouched; the share graphic
+// re-renders with the new city automatically (cache key carries the city).
+lightsOutRoutes.post('/admin/requests/:id/switch-city', authMiddleware, requireRole('admin', 'director'), async (c) => {
+  const id = c.req.param('id');
+  const db = c.env.DB;
+  try { await db.prepare('ALTER TABLE lights_out_registrations ADD COLUMN city_switched_at TEXT').run(); } catch {}
+  try { await db.prepare('ALTER TABLE lights_out_registrations ADD COLUMN city_switched_from TEXT').run(); } catch {}
+  const row = await db.prepare('SELECT id, player_name, parent_name, email, location, status, paid_at FROM lights_out_registrations WHERE id = ?').bind(id).first<any>();
+  if (!row) return c.json({ success: false, error: 'Not found' }, 404);
+  const from = String(row.location || 'stl') === 'chicago' ? 'chicago' : 'stl';
+  const to = from === 'chicago' ? 'stl' : 'chicago';
+  const user = (c as any).get('user');
+  await db.prepare(`
+    UPDATE lights_out_registrations
+    SET location = ?, city_switched_at = datetime('now'), city_switched_from = ?,
+        notes = COALESCE(notes, '') || ? 
+    WHERE id = ?
+  `).bind(to, from,
+    `\n[${new Date().toISOString().slice(0, 10)}] Moved ${from === 'stl' ? 'St. Louis -> Chicago' : 'Chicago -> St. Louis'} by ${user?.email || 'admin'}`,
+    id).run();
+
+  // The family hears it from us right away (Chad, 12/8): official move note,
+  // with the updated graphic when the player is actually registered. The
+  // ?v=moved-<city> on the image URL makes mail proxies fetch the new render.
+  let emailed = false;
+  if (row.email) {
+    const toLoc = locOf(to);
+    const fromName = from === 'chicago' ? 'Chicago' : 'St. Louis';
+    const toName = to === 'chicago' ? 'Chicago' : 'St. Louis';
+    const first = String(row.player_name || '').trim().split(/\s+/)[0] || 'your player';
+    const isIn = !!(row.paid_at || ['approved', 'pending'].includes(String(row.status)));
+    const img = `https://uht.chad-157.workers.dev/api/lights-out/share/${row.id}.png?v=moved-${to}`;
+    const graphicBlock = isIn ? `
+      <p style="margin:0 0 10px;">Here is ${first}'s updated official graphic. Press and hold (or right click) to save it, then post it anywhere and tag <b style="color:#39ff14;">@ultimatetournaments</b> - we share our favorites.</p>
+      <a href="${img}" style="display:block;margin:0 0 14px;">
+        <img src="${img}" width="100%" style="max-width:512px;border-radius:14px;display:block;margin:0 auto;" alt="${row.player_name} is officially registered for the Lights Out Invitational - ${toName}" />
+      </a>` : '';
+    try {
+      await sendEmail(c.env, row.email, `Official: ${row.player_name} is moved to Lights Out ${toName.toUpperCase()}`,
+        emailShell(`
+          <p style="margin:0 0 14px;font-size:19px;font-weight:bold;color:#39ff14;">IT'S OFFICIAL - ${String(row.player_name).toUpperCase()} IS MOVED TO ${toName.toUpperCase()}.</p>
+          <p style="margin:0 0 14px;">As discussed, we have officially moved ${first} from Lights Out ${fromName} to <b style="color:#7fd8ff;">Lights Out ${toName} - ${toLoc.whenWhere}</b>.</p>
+          <p style="margin:0 0 14px;">${isIn ? `${first}'s spot, payment, jersey details and sizes all came along - there is nothing you need to redo.` : `${first}'s place in line came along - there is nothing you need to redo.`}</p>
+          ${graphicBlock}
+          <p style="margin:0;">Questions? Just reply to this email. See you under the blacklights${to === 'chicago' ? ' in Chicago' : ' in St. Louis'}.</p>
+        `, logoFor(toLoc)));
+      emailed = true;
+    } catch (e: any) { console.error('Switch-city email failed:', row.email, e?.message); }
+  }
+  return c.json({ success: true, data: { id, location: to, from, emailed } });
+});
+
 lightsOutRoutes.post('/admin/requests/:id/chicago-invite', authMiddleware, requireRole('admin', 'director'), async (c) => {
   const db = c.env.DB;
   const row = await db.prepare(
@@ -1854,7 +1907,8 @@ lightsOutRoutes.get('/share/:id', async (c) => {
   // v4: bump to invalidate cached renders after design changes
   // (v4 = city-aware: Chicago rows had been rendering with St. Louis art)
   const keyUrl = new URL(c.req.url);
-  keyUrl.searchParams.set('design', 'v4');
+  // City in the key: switching a player's city must re-render their graphic
+  keyUrl.searchParams.set('design', 'v4-' + (isChicago ? 'chi' : 'stl'));
   const cacheKey = new Request(keyUrl.toString());
   const hit = await cache.match(cacheKey);
   if (hit) return hit;

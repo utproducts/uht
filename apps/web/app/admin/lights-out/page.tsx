@@ -199,6 +199,22 @@ export default function LightsOutAdminPage() {
     setChicagoBusy(null);
   };
 
+  // Move a player between the two events (St. Louis <-> Chicago). Payment,
+  // status, sizes all ride along; the row jumps to the other city tab.
+  const switchCity = async (r: any) => {
+    const from = (r.location || 'stl') === 'chicago' ? 'Chicago' : 'St. Louis';
+    const to = from === 'Chicago' ? 'St. Louis' : 'Chicago';
+    if (!window.confirm(`Move ${r.player_name} from ${from} to ${to}? Payment, status, jersey details and sizes come along, and the family gets an official moved email right away (with the updated ${to} graphic if they are registered).`)) return;
+    setChicagoBusy(r.id);
+    try {
+      const res = await fetch(`${API}/admin/requests/${r.id}/switch-city`, { method: 'POST', headers: hdrs() });
+      const j = await res.json();
+      if (j.success) setRows(prev => prev.map(x => x.id === r.id ? { ...x, location: j.data.location } : x));
+      else window.alert(j.error || 'Move failed.');
+    } catch { window.alert('Move failed - try again.'); }
+    setChicagoBusy(null);
+  };
+
   // Fix misspelled names / wrong info straight on the registration row.
   // Saves only the fields, never touches status, payment, or codes.
   const startEdit = (r: any) => {
@@ -1000,6 +1016,10 @@ export default function LightsOutAdminPage() {
                         <button onClick={() => startEdit(r)}
                           className="px-3 py-1.5 rounded-lg bg-white border border-[#003e79] text-[#003e79] text-[11px] font-bold hover:bg-[#f0f7ff] transition">
                           Edit details
+                        </button>
+                        <button onClick={() => switchCity(r)} disabled={chicagoBusy === r.id}
+                          className="px-3 py-1.5 rounded-lg bg-white border border-[#0077b0] text-[#0077b0] text-[11px] font-bold hover:bg-[#f0fbff] transition disabled:opacity-50">
+                          {chicagoBusy === r.id ? 'Moving...' : `Move to ${(r.location || 'stl') === 'chicago' ? 'St. Louis' : 'Chicago'}`}
                         </button>
                         {(r.amount_paid_cents || 0) > 0 && st !== 'refunded' && (
                           <button onClick={() => refundRow(r)} disabled={busy === r.id}
