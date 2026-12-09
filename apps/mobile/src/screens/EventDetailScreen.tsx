@@ -1693,6 +1693,18 @@ export default function EventDetailScreen({
   // ==================
   const [gameCenterSub, setGameCenterSub] = useState<'schedule' | 'scores' | 'standings'>('schedule');
   const [gameTimeFilter, setGameTimeFilter] = useState<'upcoming' | 'past' | 'all' | 'live'>('all');
+  const [rinkFilter, setRinkFilter] = useState<string>('all');
+
+  // Rink pills: one per rink in the schedule. When the whole event is at one
+  // venue the venue name is dropped so the pills stay short ("Rink 1"), with
+  // multiple venues the venue stays in ("All Seasons - Rink 1").
+  const rinkVenues = new Set(schedule.map(g => g.venue_name || '').filter(Boolean));
+  const rinkLabelOf = (g: GameSlot) => {
+    const rink = g.rink_name || g.rink || '';
+    if (rinkVenues.size > 1) return [g.venue_name, rink].filter(Boolean).join(' - ');
+    return rink || g.venue_name || '';
+  };
+  const rinkList = [...new Set(schedule.map(rinkLabelOf).filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 
   // Get unique divisions from schedule data
   const divisions = (() => {
@@ -1713,6 +1725,9 @@ export default function EventDetailScreen({
     let filtered = schedule;
     if (selectedDivision !== 'all') {
       filtered = filtered.filter(g => g.event_division_id === selectedDivision);
+    }
+    if (rinkFilter !== 'all') {
+      filtered = filtered.filter(g => rinkLabelOf(g) === rinkFilter);
     }
     const liveNow = (g: GameSlot) => g.status === 'in_progress' || g.status === 'intermission' || g.status === 'warmup';
     if (gameTimeFilter === 'live') {
@@ -1796,7 +1811,7 @@ export default function EventDetailScreen({
         keyExtractor={(item, index) => item.id || String(index)}
         contentContainerStyle={styles.tabContent}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={colors.navy} colors={[colors.navy]} />}
-        ListHeaderComponent={
+        ListHeaderComponent={<>
           <View style={styles.timeFilterRow}>
             {(['all', 'live', 'upcoming', 'past'] as const).map(f => {
               const liveCount = f === 'live'
@@ -1819,7 +1834,28 @@ export default function EventDetailScreen({
               );
             })}
           </View>
-        }
+          {rinkList.length > 1 ? (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rinkFilterRow}>
+              <TouchableOpacity
+                style={[styles.divisionPill, rinkFilter === 'all' ? styles.divisionPillActive : null]}
+                onPress={() => setRinkFilter('all')}
+                activeOpacity={0.7}
+              >
+                <Text style={[styles.divisionPillText, rinkFilter === 'all' ? styles.divisionPillTextActive : null]} maxFontSizeMultiplier={1.2}>All Rinks</Text>
+              </TouchableOpacity>
+              {rinkList.map(rk => (
+                <TouchableOpacity
+                  key={rk}
+                  style={[styles.divisionPill, rinkFilter === rk ? styles.divisionPillActive : null]}
+                  onPress={() => setRinkFilter(rinkFilter === rk ? 'all' : rk)}
+                  activeOpacity={0.7}
+                >
+                  <Text style={[styles.divisionPillText, rinkFilter === rk ? styles.divisionPillTextActive : null]} maxFontSizeMultiplier={1.2}>{rk}</Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          ) : null}
+        </>}
         renderItem={({ item }) => {
           const gameStatus = item.status || 'scheduled';
           const isLive = gameStatus === 'in_progress' || gameStatus === 'intermission' || gameStatus === 'warmup';
@@ -3162,6 +3198,12 @@ const styles = StyleSheet.create({
 
   // Time filter
   timeFilterRow: { flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.md },
+  rinkFilterRow: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingBottom: 12,
+    paddingRight: 16,
+  },
   timeFilterBtn: {
     flexDirection: 'row', alignItems: 'center',
     paddingVertical: 5, paddingHorizontal: spacing.md, borderRadius: radii.full,
