@@ -447,7 +447,7 @@ function LockerRoomsTool() {
 
   const load = useCallback(() => {
     if (!selected) return;
-    fetch(`${API}/scoring/events/${selected.id}/games`)
+    fetch(`${API}/scoring/events/${selected.id}/games`, { headers: hdrs() })
       .then(r => r.json()).then((j: any) => { if (j.success) setGames(j.data || []); }).catch(() => {});
     fetch(`${API}/scoring/events/${selected.id}/locker-rooms`)
       .then(r => r.json())
@@ -606,7 +606,7 @@ function VenueSetupTool() {
 
   useEffect(() => {
     if (!selected) return;
-    fetch(`${API}/scoring/events/${selected.id}/games`)
+    fetch(`${API}/scoring/events/${selected.id}/games`, { headers: hdrs() })
       .then(r => r.json()).then((j: any) => { if (j.success) setGames(j.data || []); }).catch(() => {});
   }, [selected]);
 

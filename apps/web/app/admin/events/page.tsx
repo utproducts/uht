@@ -6096,7 +6096,7 @@ function ReplaceTeamCard({ eventId, registeredTeams = [] }: { eventId: string; r
   const [placeholders, setPlaceholders] = useState<string[]>([]);
 
   useEffect(() => {
-    fetch(`https://uht.chad-157.workers.dev/api/scoring/events/${eventId}/games`)
+    fetch(`https://uht.chad-157.workers.dev/api/scoring/events/${eventId}/games`, { headers: adminHeaders() })
       .then(r => r.json())
       .then((j: any) => {
         if (!j.success) return;

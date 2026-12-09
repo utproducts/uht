@@ -561,7 +561,7 @@ export function DirectorLockerRoomsScreen({ navigation, route }: any) {
 
   const load = useCallback(() => {
     if (!selected) return;
-    fetch(`https://uht.chad-157.workers.dev/api/scoring/events/${selected.id}/games`)
+    authFetch(`/api/scoring/events/${selected.id}/games`)
       .then(r => r.json())
       .then((j: any) => { if (j.success) setGames(j.data || []); })
       .catch(() => {});
@@ -785,7 +785,7 @@ export function DirectorVenueSetupScreen({ navigation }: any) {
 
   const loadGames = useCallback(() => {
     if (!selected) return;
-    fetch(`https://uht.chad-157.workers.dev/api/scoring/events/${selected.id}/games`)
+    authFetch(`/api/scoring/events/${selected.id}/games`)
       .then(r => r.json())
       .then((j: any) => { if (j.success) setGames(j.data || []); })
       .catch(() => {});

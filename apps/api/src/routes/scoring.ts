@@ -227,6 +227,21 @@ scoringRoutes.delete('/events/:eventId/pins/:pinId', authMiddleware, requireRole
   return c.json({ success: true });
 });
 
+// Does the request carry a valid admin/director token? Used to let staff
+// through the hidden-schedule gates below (bad/absent token = not staff)
+async function isStaffRequest(c: any, db: any): Promise<boolean> {
+  const ah = c.req.header('Authorization');
+  const tk = ah?.startsWith('Bearer ') ? ah.slice(7) : null;
+  if (!tk || !c.env.JWT_SECRET) return false;
+  try {
+    const jose = await import('jose');
+    const secret = new TextEncoder().encode(c.env.JWT_SECRET);
+    const { payload } = await jose.jwtVerify(tk, secret) as any;
+    const rr: any = await db.prepare('SELECT role FROM user_roles WHERE user_id = ?').bind(payload.sub).all();
+    return (rr.results || []).some((r: any) => ['admin', 'director'].includes(r.role));
+  } catch { return false; }
+}
+
 // ==========================================
 // PUBLIC: Get games for an event
 // ==========================================
@@ -234,6 +249,14 @@ scoringRoutes.get('/events/:eventId/games', async (c) => {
   const eventId = c.req.param('eventId');
   const db = c.env.DB;
   const { division_id, status, date } = c.req.query();
+
+  // Hidden schedule hides this list too - it is the app's Scores tab, and
+  // was the one place teams could still read the full schedule after an
+  // admin unpublished it. Staff keep access for director tools pre-publish
+  const ev = await db.prepare('SELECT schedule_published FROM events WHERE id = ?').bind(eventId).first<any>();
+  if (ev && !ev.schedule_published && !(await isStaffRequest(c, db))) {
+    return c.json({ success: true, data: [] });
+  }
 
   let query = `
     SELECT g.*,
@@ -632,20 +655,8 @@ scoringRoutes.get('/events/:eventId/standings', async (c) => {
   // Hidden schedule hides standings too (they reveal the division fields).
   // Staff tokens (admin/director) still see them so the admin tab works.
   const ev = await db.prepare('SELECT schedule_published FROM events WHERE id = ?').bind(eventId).first<any>();
-  if (ev && !ev.schedule_published) {
-    let staff = false;
-    const ah = c.req.header('Authorization');
-    const tk = ah?.startsWith('Bearer ') ? ah.slice(7) : null;
-    if (tk && c.env.JWT_SECRET) {
-      try {
-        const jose = await import('jose');
-        const secret = new TextEncoder().encode(c.env.JWT_SECRET);
-        const { payload } = await jose.jwtVerify(tk, secret) as any;
-        const rr = await db.prepare('SELECT role FROM user_roles WHERE user_id = ?').bind(payload.sub).all<any>();
-        staff = (rr.results || []).some((r: any) => ['admin', 'director'].includes(r.role));
-      } catch { /* bad token = not staff */ }
-    }
-    if (!staff) return c.json({ success: true, data: [] });
+  if (ev && !ev.schedule_published && !(await isStaffRequest(c, db))) {
+    return c.json({ success: true, data: [] });
   }
 
   // Tiebreaker-aware standings (lib/standings.ts): points, head-to-head,
