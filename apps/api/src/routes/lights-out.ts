@@ -819,7 +819,7 @@ const FULL_PRICE_CENTS = 55000;
 lightsOutRoutes.get('/size/:id', async (c) => {
   const id = String(c.req.param('id') || '');
   const row = await c.env.DB.prepare(
-    `SELECT player_name, jersey_size, tee_size, jersey_number, jersey_number_request, jersey_name, status, paid_at, amount_paid_cents FROM lights_out_registrations WHERE id = ?`
+    `SELECT player_name, jersey_size, tee_size, jersey_number, jersey_number_request, jersey_name, status, paid_at, amount_paid_cents, location FROM lights_out_registrations WHERE id = ?`
   ).bind(id).first<any>();
   if (!row || ['invite_requested', 'invite_denied', 'denied'].includes(String(row.status))) {
     return c.json({ success: false, error: 'Registration not found' }, 404);
@@ -834,6 +834,7 @@ lightsOutRoutes.get('/size/:id', async (c) => {
     tee_size: row.tee_size || null,
     jersey_number: (() => { const n = String(row.jersey_number_request || row.jersey_number || '').trim(); return /^\d{1,2}$/.test(n) ? n : ''; })(),
     jersey_name: row.jersey_name || (nameParts.length > 1 ? nameParts[nameParts.length - 1] : '') ,
+    city: locOf(row.location).key,
     jersey_sizes: PLAYER_JERSEY_SIZES,
     goalie_jersey_sizes: GOALIE_JERSEY_SIZES,
     tee_sizes: TEE_SIZES,

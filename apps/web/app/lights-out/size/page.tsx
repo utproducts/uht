@@ -56,6 +56,7 @@ function SizePicker() {
   const [jerseyName, setJerseyName] = useState('');
   const [balanceCents, setBalanceCents] = useState(0);
   const [state, setState] = useState<'loading' | 'ready' | 'saving' | 'saved' | 'missing'>('loading');
+  const [city, setCity] = useState<'stl' | 'chicago'>('stl');
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -75,6 +76,7 @@ function SizePicker() {
           setNumber(json.data.jersey_number || '');
           setJerseyName(json.data.jersey_name || '');
           setBalanceCents(json.data.balance_cents || 0);
+          if (json.data.city === 'chicago') setCity('chicago');
           setState('ready');
         } else setState('missing');
       })
@@ -156,7 +158,9 @@ function SizePicker() {
                 {jersey ? ` - Jersey ${jersey}${SIZE_INFO[jersey] ? ` (${SIZE_INFO[jersey].label})` : ''}` : ''}{tee ? ` - Tee ${tee}` : ''}
               </p>
               <p className="text-xs mt-3" style={{ color: '#7fd8ff' }}>
-                The swag will be waiting at check-in, right before opening ceremonies on June 11th.
+                {city === 'chicago'
+                  ? 'The swag will be waiting at check-in in Rosemont when Chicago’s Lights Out kicks off June 4-6. '
+                  : 'The swag will be waiting at check-in, right before opening ceremonies on June 11th. '}
                 Sizes are final once submitted - the order goes in as entered.
               </p>
               <p className="text-xs mt-2" style={{ color: '#55637a' }}>
