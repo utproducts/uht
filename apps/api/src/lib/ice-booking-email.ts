@@ -83,7 +83,7 @@ export function buildIceBookingConfirmationHtml(b: IceBookingEmailData, fields: 
     ? sub('Your ice time is reserved - payment due', vars)
     : sub(fields.heading_subtitle || 'Your booking is confirmed and paid', vars);
   const bodyText = b.payLaterUrl
-    ? sub('Thanks {firstName}! Your ice time at the {venueName} is reserved. Payment of {amount} is due before you take the ice - pay online with the button below, or at the rink.', vars)
+    ? sub('Thanks {firstName}! Your ice time at the {venueName} is reserved. Payment of {amount} is due before you take the ice - pay online anytime with the button below.', vars)
     : sub(fields.body_text || 'Thanks {firstName}! Your ice time at the {venueName} is confirmed and paid in full. Your details are below - save this email for your records.', vars);
   const arrivalText = sub(fields.arrival_text || 'Please arrive 15 minutes before your start time so you get your full hour on the ice. If you need to make a change to your booking, just reply to this email and we will take care of it.', vars);
   const footerText = sub(fields.footer_text || 'Questions? Reply to this email and we will get right back to you.', vars);
@@ -170,7 +170,7 @@ export function buildIceBookingConfirmationHtml(b: IceBookingEmailData, fields: 
           <tr>
             <td style="padding: 0 32px 24px 32px; text-align: center;">
               <a href="${esc(b.payLaterUrl)}" style="display: inline-block; background: #003e79; color: #ffffff; padding: 13px 34px; border-radius: 999px; text-decoration: none; font-weight: 700; font-size: 15px;">PAY ${esc(vars.amount)} ONLINE</a>
-              <p style="margin: 10px 0 0 0; font-size: 12px; color: #6e6e73;">Prefer to pay in person? You can also settle up at the rink.</p>
+              <p style="margin: 10px 0 0 0; font-size: 12px; color: #6e6e73;">This link stays active until your booking is paid - come back to it anytime.</p>
             </td>
           </tr>` : ''}
 

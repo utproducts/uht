@@ -126,7 +126,7 @@ export default function BookIceConfirmation() {
           </h1>
           <p className="text-xl max-w-2xl mx-auto text-green-100">
             {unpaid
-              ? `Your slot is locked in. Payment of ${price} is due before you take the ice - pay online below or at the rink.`
+              ? `Your slot is locked in. Payment of ${price} is due before you take the ice - pay online below whenever you're ready.`
               : 'Your ice time has been reserved and payment processed successfully.'}
           </p>
         </div>
@@ -186,9 +186,9 @@ export default function BookIceConfirmation() {
               </a>
               <div className="mt-4 bg-amber-50 rounded-xl p-4">
                 <p className="text-sm text-amber-800">
-                  Prefer to pay in person? You can settle up at the rink. Your confirmation
-                  email{booking.booked_by_email ? <> (sent to <strong>{booking.booked_by_email}</strong>)</> : null} also
-                  has this payment link.
+                  No need to pay this minute - your confirmation
+                  email{booking.booked_by_email ? <> (sent to <strong>{booking.booked_by_email}</strong>)</> : null} has
+                  this same payment link, so you can come back and pay anytime.
                 </p>
               </div>
             </>

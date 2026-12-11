@@ -400,7 +400,7 @@ function BookingForm({
               className={`text-left px-4 py-3 rounded-xl border-2 transition ${payMethod === 'later' ? 'border-[#003e79] bg-[#003e79]/5' : 'border-[#e8e8ed] hover:border-[#c7c7cc]'}`}
             >
               <span className="block font-bold text-sm text-[#1d1d1f]">Reserve now, pay later</span>
-              <span className="block text-xs text-[#6e6e73] mt-0.5">Lock in the slot - pay online or at the rink</span>
+              <span className="block text-xs text-[#6e6e73] mt-0.5">Lock in the slot - we email you a payment link</span>
             </button>
           </div>
         </div>

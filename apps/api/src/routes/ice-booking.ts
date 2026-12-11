@@ -230,7 +230,7 @@ iceBookingRoutes.get('/pay/:slotId', async (c) => {
   });
   const session = await stripeResponse.json() as any;
   if (!stripeResponse.ok || !session.url) {
-    return c.text('Payment setup failed. Please try again in a minute, or pay at the rink.', 500);
+    return c.text('Payment setup failed. Please try again in a minute.', 500);
   }
   await db.prepare(
     "UPDATE ice_slots SET stripe_payment_intent_id = ?, updated_at = datetime('now') WHERE id = ?"
