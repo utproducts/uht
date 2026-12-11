@@ -1920,6 +1920,89 @@ lightsOutRoutes.post('/admin/chicago-waitlist-reminder', authMiddleware, require
   return c.json({ success: true, data: { sent, remaining: left } });
 });
 
+// Last-call to waitlist families who still have not registered for Chicago:
+// the head start ends TODAY (Thu 12/11), the Three Stars announcement goes
+// out tomorrow morning. One email per family (deduped by address - the
+// earlier blasts went per player row), stamped on every row sharing the
+// address so it can never double-send.
+const chicagoLastCallEmail = (row: any) => {
+  const first = String(row.player_name || '').trim().split(/\s+/)[0] || 'your player';
+  return {
+    subject: `LAST DAY: ${first}'s Chicago head start ends tonight`,
+    html: emailShell(`
+      <p style="margin:0 0 14px;text-align:center;"><span style="display:inline-block;background:#04091a;border:1px solid rgba(255,184,77,.7);border-radius:10px;padding:12px 26px;font-size:17px;font-weight:bold;letter-spacing:2px;color:#ffb84d;">LAST CALL - CHICAGO</span></p>
+      <p style="margin:0 0 14px;">Hi ${row.parent_name},</p>
+      <p style="margin:0 0 14px;">This is it - <b style="color:#ffb84d;">today is the last day of the waitlist head start</b>. Tomorrow morning, the Chicago announcement goes out to <b style="color:#7fd8ff;">every Three Stars winner from every UHT event</b>, and the waitlist advantage is gone for good.</p>
+      <p style="margin:0 0 14px;"><b style="color:#39ff14;">Chicago is already over 60% full</b> between registrations on the site and families who have told us they are in. Once tomorrow's announcement lands, whatever is left is first come, first served against every one of those families at once. St. Louis sold out in 7 days.</p>
+      <p style="margin:0 0 14px;">If you told us you are in but have not registered yet, today is the day to lock it in - <b style="color:#ffb84d;">a spot is only held once registration is complete</b>.</p>
+      <p style="margin:0 0 14px;"><b style="color:#39ff14;">June 4-6, 2027 in Rosemont (Chicago), IL.</b> $550 per player, or a $200 non-refundable deposit holds the spot - every piece of custom Chicago-edition swag included.</p>
+      <p style="margin:0 0 16px;text-align:center;">
+        <a href="https://ultimatetournaments.com/lights-out/chicago/" style="display:inline-block;background:#39ff14;color:#04091a;text-decoration:none;font-weight:bold;padding:14px 36px;border-radius:10px;font-size:15px;">REGISTER FOR CHICAGO</a>
+      </p>
+      <p style="margin:0;color:#ffb84d;font-size:13px;font-weight:bold;">A waitlist spot does not hold a Chicago spot - registration does.</p>
+    `, CHICAGO_LOGO),
+  };
+};
+lightsOutRoutes.post('/admin/chicago-waitlist-lastcall', authMiddleware, requireRole('admin', 'director'), async (c) => {
+  const db = c.env.DB;
+  try { await db.prepare('ALTER TABLE lights_out_registrations ADD COLUMN chicago_lastcall_sent_at TEXT').run(); } catch {}
+  // One row per family: the earliest waitlist row for each distinct address
+  // that got the original invite and has no paid Chicago registration.
+  const pending = () => db.prepare(`
+    SELECT id, player_name, parent_name, email FROM lights_out_registrations
+    WHERE id IN (
+      SELECT MIN(r.id) FROM lights_out_registrations r
+      WHERE r.status IN ('waitlist', 'goalie_waitlist')
+        AND r.email IS NOT NULL AND r.email != ''
+        AND r.chicago_lastcall_sent_at IS NULL
+        AND r.chicago_invite_sent_at IS NOT NULL AND r.chicago_invite_sent_at != 'skipped-unsubscribed'
+        AND NOT EXISTS (
+          SELECT 1 FROM lights_out_registrations p
+          WHERE LOWER(p.email) = LOWER(r.email) AND COALESCE(p.location,'stl') = 'chicago'
+            AND COALESCE(p.amount_paid_cents, 0) > 0 AND p.status != 'refunded'
+        )
+      GROUP BY LOWER(TRIM(r.email))
+    )
+    ORDER BY created_at, id
+  `).all();
+
+  const body = await c.req.json().catch(() => ({} as any));
+  const test = String(c.req.query('test') || body?.test || '').trim();
+  if (test) {
+    const rows = ((await pending()) as any).results || [];
+    if (!rows.length) return c.json({ success: false, error: 'No rows to sample' }, 404);
+    const m = chicagoLastCallEmail(rows[0]);
+    await sendEmail(c.env, test, `[TEST] ${m.subject}`, m.html);
+    return c.json({ success: true, data: { test, sampled: rows[0].player_name } });
+  }
+  if (c.req.query('dry') || body?.dry) {
+    return c.json({ success: true, data: { remaining: (((await pending()) as any).results || []).length } });
+  }
+
+  const batch = Math.min(parseInt(c.req.query('batch') || '20', 10) || 20, 40);
+  const rows = (((await pending()) as any).results || []).slice(0, batch);
+  const supp = await unsubscribedSet(db, rows.map((r: any) => r.email));
+  let sent = 0;
+  let unsubscribed = 0;
+  for (const row of rows) {
+    const stampAll = (val: string) => db.prepare(
+      `UPDATE lights_out_registrations SET chicago_lastcall_sent_at = ? WHERE LOWER(TRIM(email)) = LOWER(TRIM(?)) AND chicago_lastcall_sent_at IS NULL`
+    ).bind(val, row.email).run();
+    if (supp.has(String(row.email || '').toLowerCase())) {
+      await stampAll('skipped-unsubscribed');
+      unsubscribed++;
+      continue;
+    }
+    const m = chicagoLastCallEmail(row);
+    await sendEmail(c.env, row.email, m.subject, m.html);
+    await stampAll(new Date().toISOString().replace('T', ' ').slice(0, 19));
+    sent++;
+    await new Promise(res => setTimeout(res, 650));
+  }
+  const left = (((await pending()) as any).results || []).length;
+  return c.json({ success: true, data: { sent, remaining: left, unsubscribed } });
+});
+
 // Admin: corrected-graphic apology to Chicago families whose confirmation
 // email carried the St. Louis share graphic (share route was not
 // city-aware until 12/6). Idempotent per row; ?v=chi on the image URL
