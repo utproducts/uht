@@ -68,6 +68,7 @@ const bookSlotSchema = z.object({
   // The form sends "notes"; older clients sent "reason" - accept either
   reason: z.string().optional(),
   notes: z.string().optional(),
+  payLater: z.boolean().optional(),
 });
 
 iceBookingRoutes.post('/book', zValidator('json', bookSlotSchema), async (c) => {
@@ -81,6 +82,41 @@ iceBookingRoutes.post('/book', zValidator('json', bookSlotSchema), async (c) => 
 
   if (!slot) {
     return c.json({ success: false, error: 'This time slot is no longer available' }, 409);
+  }
+
+  // Pay later: the slot books immediately with no Stripe checkout. The
+  // confirmation email carries a standing pay link (also on the admin page),
+  // and payment is collected online later or at the rink. The atomic claim
+  // on status='available' is the race guard against a simultaneous card
+  // booking of the same slot.
+  if (data.payLater) {
+    const claim = await db.prepare(`
+      UPDATE ice_slots SET status = 'booked', pay_later = 1, booked_by_name = ?, booked_by_email = ?,
+      booked_by_phone = ?, notes = ?, updated_at = datetime('now') WHERE id = ? AND status = 'available'
+    `).bind(data.name, data.email, data.phone, (data.reason || data.notes || null), data.slotId).run();
+    if ((claim.meta?.changes || 0) === 0) {
+      return c.json({ success: false, error: 'This time slot is no longer available' }, 409);
+    }
+
+    const existing = await db.prepare('SELECT id FROM contacts WHERE email = ?').bind(data.email.toLowerCase()).first();
+    if (!existing) {
+      await db.prepare(`
+        INSERT INTO contacts (id, email, phone, first_name, source, tags)
+        VALUES (?, ?, ?, ?, 'ice_booking', '["ice_booking"]')
+      `).bind(crypto.randomUUID().replace(/-/g, ''), data.email.toLowerCase(), data.phone, data.name).run();
+    }
+
+    const booked = await db.prepare(`
+      SELECT is2.*, v.name as venue_name, vr.name as rink_name
+      FROM ice_slots is2
+      LEFT JOIN venues v ON v.id = is2.venue_id
+      LEFT JOIN venue_rinks vr ON vr.id = is2.rink_id
+      WHERE is2.id = ?
+    `).bind(data.slotId).first<any>();
+    const { sendIceBookingEmails } = await import('../lib/ice-settle-sweep');
+    await sendIceBookingEmails(c.env, db, booked).catch(() => {});
+
+    return c.json({ success: true, data: { payLater: true, slotId: data.slotId } });
   }
 
   // Hold the slot and store booker info
@@ -157,6 +193,51 @@ iceBookingRoutes.post('/book', zValidator('json', bookSlotSchema), async (c) => 
   });
 });
 
+// Standing pay link for a pay-later booking: creates a fresh checkout
+// session and sends the customer straight to it. Lives in the confirmation
+// email and on the admin bookings list. Safe to click twice - once paid it
+// just shows the confirmation page.
+iceBookingRoutes.get('/pay/:slotId', async (c) => {
+  const slotId = c.req.param('slotId');
+  const db = c.env.DB;
+  const slot = await db.prepare('SELECT * FROM ice_slots WHERE id = ?').bind(slotId).first<any>();
+  if (!slot || slot.status !== 'booked' || !slot.pay_later) {
+    return c.text('This payment link is not valid. Email info@ultimatetournaments.com if you believe this is a mistake.', 404);
+  }
+  if (slot.paid_at) {
+    return c.redirect(`https://ultimatetournaments.com/book-ice/confirmation/?slot_id=${slotId}`, 302);
+  }
+
+  const stripeResponse = await fetch('https://api.stripe.com/v1/checkout/sessions', {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${c.env.STRIPE_SECRET_KEY}`,
+      'Content-Type': 'application/x-www-form-urlencoded',
+    },
+    body: new URLSearchParams({
+      'mode': 'payment',
+      'success_url': `https://ultimatetournaments.com/book-ice/confirmation/?session_id={CHECKOUT_SESSION_ID}&slot_id=${slotId}`,
+      'cancel_url': `https://ultimatetournaments.com/book-ice/confirmation/?slot_id=${slotId}`,
+      'customer_email': slot.booked_by_email || '',
+      'line_items[0][price_data][currency]': 'usd',
+      'line_items[0][price_data][unit_amount]': String(slot.price_cents),
+      'line_items[0][price_data][product_data][name]': 'Ice Time - Rosemont Outdoor Rink',
+      'line_items[0][price_data][product_data][description]': `${slot.date} | ${slot.start_time} - ${slot.end_time} (1 hour)`,
+      'line_items[0][quantity]': '1',
+      'metadata[slot_id]': slotId,
+      'metadata[pay_later]': '1',
+    }).toString(),
+  });
+  const session = await stripeResponse.json() as any;
+  if (!stripeResponse.ok || !session.url) {
+    return c.text('Payment setup failed. Please try again in a minute, or pay at the rink.', 500);
+  }
+  await db.prepare(
+    "UPDATE ice_slots SET stripe_payment_intent_id = ?, updated_at = datetime('now') WHERE id = ?"
+  ).bind(session.id, slotId).run();
+  return c.redirect(session.url, 302);
+});
+
 // Get booking details (post-payment confirmation)
 iceBookingRoutes.get('/booking/:slotId', async (c) => {
   const slotId = c.req.param('slotId');
@@ -175,6 +256,24 @@ iceBookingRoutes.get('/booking/:slotId', async (c) => {
     return c.json({ success: false, error: 'Booking not found' }, 404);
   }
 
+  // Pay-later booking settles its payment here: verify the session paid and
+  // stamp paid_at (once). The booking emails already went out at reserve
+  // time, so no emails fire here.
+  if (sessionId && slot.status === 'booked' && slot.pay_later && !slot.paid_at) {
+    try {
+      const sres = await fetch(`https://api.stripe.com/v1/checkout/sessions/${sessionId}`, {
+        headers: { Authorization: `Bearer ${c.env.STRIPE_SECRET_KEY}` },
+      });
+      const session = await sres.json() as any;
+      if (sres.ok && session.payment_status === 'paid' && session.metadata?.slot_id === slotId) {
+        const claim = await db.prepare(
+          "UPDATE ice_slots SET paid_at = datetime('now'), updated_at = datetime('now') WHERE id = ? AND paid_at IS NULL"
+        ).bind(slotId).run();
+        if ((claim.meta?.changes || 0) > 0) slot.paid_at = new Date().toISOString();
+      }
+    } catch {}
+  }
+
   // Landing on the confirmation page settles the booking: verify the Stripe
   // session actually paid, mark the slot booked (once), and notify staff.
   if (sessionId && slot.status === 'held') {
@@ -185,7 +284,7 @@ iceBookingRoutes.get('/booking/:slotId', async (c) => {
       const session = await sres.json() as any;
       if (sres.ok && session.payment_status === 'paid' && session.metadata?.slot_id === slotId) {
         const claim = await db.prepare(
-          "UPDATE ice_slots SET status = 'booked', updated_at = datetime('now') WHERE id = ? AND status = 'held'"
+          "UPDATE ice_slots SET status = 'booked', paid_at = datetime('now'), updated_at = datetime('now') WHERE id = ? AND status = 'held'"
         ).bind(slotId).run();
         if ((claim.meta?.changes || 0) > 0) {
           slot.status = 'booked';
@@ -232,7 +331,7 @@ iceBookingRoutes.post('/webhooks/stripe', async (c) => {
       // Mark slot as booked
       await db.prepare(`
         UPDATE ice_slots SET status = 'booked', stripe_payment_intent_id = ?,
-        updated_at = datetime('now') WHERE id = ?
+        paid_at = COALESCE(paid_at, datetime('now')), updated_at = datetime('now') WHERE id = ?
       `).bind(session.payment_intent || session.id, slotId).run();
     }
   }
@@ -472,6 +571,19 @@ iceBookingRoutes.patch('/slots/:id', authMiddleware, requireRole('admin'), async
   ).bind(status, id).run();
 
   return c.json({ success: true, message: 'Slot updated' });
+});
+
+// Admin: mark a pay-later booking paid (cash/check collected at the rink)
+iceBookingRoutes.post('/admin/slots/:id/mark-paid', authMiddleware, requireRole('admin', 'director'), async (c) => {
+  const id = c.req.param('id');
+  const db = c.env.DB;
+  const claim = await db.prepare(
+    "UPDATE ice_slots SET paid_at = datetime('now'), updated_at = datetime('now') WHERE id = ? AND status = 'booked' AND paid_at IS NULL"
+  ).bind(id).run();
+  if ((claim.meta?.changes || 0) === 0) {
+    return c.json({ success: false, error: 'Booking not found or already paid' }, 400);
+  }
+  return c.json({ success: true });
 });
 
 // Admin: Get bookings (booked slots with contact info)

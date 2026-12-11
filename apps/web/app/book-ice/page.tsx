@@ -235,6 +235,7 @@ function BookingForm({
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [reason, setReason] = useState('');
+  const [payMethod, setPayMethod] = useState<'card' | 'later'>('card');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
@@ -266,6 +267,7 @@ function BookingForm({
           email,
           phone,
           notes: reason || undefined,
+          payLater: payMethod === 'later' || undefined,
         }),
       });
       const json = await res.json();
@@ -274,8 +276,11 @@ function BookingForm({
         setSubmitting(false);
         return;
       }
-      // Redirect to Stripe Checkout
-      if (json.data?.checkoutUrl) {
+      // Pay later books instantly - straight to the confirmation page.
+      // Card bookings redirect to Stripe Checkout.
+      if (json.data?.payLater) {
+        window.location.href = `/book-ice/confirmation/?slot_id=${slot.id}`;
+      } else if (json.data?.checkoutUrl) {
         window.location.href = json.data.checkoutUrl;
       } else {
         setError('Payment setup failed. Please contact us.');
@@ -378,6 +383,28 @@ function BookingForm({
           </select>
         </div>
 
+        <div>
+          <label className="block text-sm font-medium text-[#1d1d1f] mb-2">Payment</label>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <button
+              type="button"
+              onClick={() => setPayMethod('card')}
+              className={`text-left px-4 py-3 rounded-xl border-2 transition ${payMethod === 'card' ? 'border-[#003e79] bg-[#003e79]/5' : 'border-[#e8e8ed] hover:border-[#c7c7cc]'}`}
+            >
+              <span className="block font-bold text-sm text-[#1d1d1f]">Pay now by card</span>
+              <span className="block text-xs text-[#6e6e73] mt-0.5">Secure checkout - booking is paid in full</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setPayMethod('later')}
+              className={`text-left px-4 py-3 rounded-xl border-2 transition ${payMethod === 'later' ? 'border-[#003e79] bg-[#003e79]/5' : 'border-[#e8e8ed] hover:border-[#c7c7cc]'}`}
+            >
+              <span className="block font-bold text-sm text-[#1d1d1f]">Reserve now, pay later</span>
+              <span className="block text-xs text-[#6e6e73] mt-0.5">Lock in the slot - pay online or at the rink</span>
+            </button>
+          </div>
+        </div>
+
         {error && (
           <div className="bg-red-50 text-red-700 px-4 py-3 rounded-xl text-sm border border-red-200">{error}</div>
         )}
@@ -387,10 +414,12 @@ function BookingForm({
           disabled={submitting}
           className="w-full py-3 px-6 bg-[#003e79] hover:bg-[#002d5a] disabled:bg-[#d0d0d5] text-white font-bold rounded-full transition shadow-[0_1px_20px_-6px_rgba(0,0,0,0.08)] text-lg"
         >
-          {submitting ? 'Processing...' : 'Continue to Payment'}
+          {submitting ? 'Processing...' : payMethod === 'later' ? 'Reserve Ice Time' : 'Continue to Payment'}
         </button>
         <p className="text-xs text-[#86868b] text-center">
-          You will be redirected to Stripe for secure payment processing.
+          {payMethod === 'later'
+            ? 'No payment needed today. We will email a confirmation with a payment link.'
+            : 'You will be redirected to Stripe for secure payment processing.'}
         </p>
       </form>
     </div>

@@ -18,6 +18,9 @@ export interface IceBookingEmailData {
   email: string;
   phone?: string | null;
   notes?: string | null;
+  // Set for an unpaid pay-later booking: the standing online payment link.
+  // Its presence switches both emails to the payment-due wording.
+  payLaterUrl?: string | null;
 }
 
 export const SAMPLE_ICE_BOOKING: IceBookingEmailData = {
@@ -73,8 +76,15 @@ const esc = (s: string) => String(s || '').replace(/&/g, '&amp;').replace(/</g, 
 export function buildIceBookingConfirmationHtml(b: IceBookingEmailData, fields: Record<string, string>): string {
   const vars = iceBookingVars(b);
   const heading = sub(fields.heading || "You're on the ice!", vars);
-  const headingSubtitle = sub(fields.heading_subtitle || 'Your booking is confirmed and paid', vars);
-  const bodyText = sub(fields.body_text || 'Thanks {firstName}! Your ice time at the {venueName} is confirmed and paid in full. Your details are below - save this email for your records.', vars);
+  // Pay-later bookings use fixed payment-due wording for the subtitle and
+  // body (the stored template text says "paid", which would be wrong here);
+  // the admin-editable arrival and footer sections still apply.
+  const headingSubtitle = b.payLaterUrl
+    ? sub('Your ice time is reserved - payment due', vars)
+    : sub(fields.heading_subtitle || 'Your booking is confirmed and paid', vars);
+  const bodyText = b.payLaterUrl
+    ? sub('Thanks {firstName}! Your ice time at the {venueName} is reserved. Payment of {amount} is due before you take the ice - pay online with the button below, or at the rink.', vars)
+    : sub(fields.body_text || 'Thanks {firstName}! Your ice time at the {venueName} is confirmed and paid in full. Your details are below - save this email for your records.', vars);
   const arrivalText = sub(fields.arrival_text || 'Please arrive 15 minutes before your start time so you get your full hour on the ice. If you need to make a change to your booking, just reply to this email and we will take care of it.', vars);
   const footerText = sub(fields.footer_text || 'Questions? Reply to this email and we will get right back to you.', vars);
 
@@ -145,7 +155,9 @@ export function buildIceBookingConfirmationHtml(b: IceBookingEmailData, fields: 
                       ${b.notes ? `<tr><td style="padding: 4px 0; color: #6e6e73; font-size: 13px;">Notes</td><td style="padding: 4px 0; font-weight: 600;">${esc(b.notes)}</td></tr>` : ''}
                       <tr>
                         <td style="padding: 4px 0; color: #6e6e73; font-size: 13px;">Payment</td>
-                        <td style="padding: 4px 0;"><span style="background-color: #dcfce7; color: #166534; font-size: 11px; font-weight: 700; padding: 3px 10px; border-radius: 20px;">PAID &middot; ${esc(vars.amount)}</span></td>
+                        <td style="padding: 4px 0;">${b.payLaterUrl
+                          ? `<span style="background-color: #fef3c7; color: #92400e; font-size: 11px; font-weight: 700; padding: 3px 10px; border-radius: 20px;">DUE &middot; ${esc(vars.amount)}</span>`
+                          : `<span style="background-color: #dcfce7; color: #166534; font-size: 11px; font-weight: 700; padding: 3px 10px; border-radius: 20px;">PAID &middot; ${esc(vars.amount)}</span>`}</td>
                       </tr>
                     </table>
                   </td>
@@ -153,6 +165,14 @@ export function buildIceBookingConfirmationHtml(b: IceBookingEmailData, fields: 
               </table>
             </td>
           </tr>
+          ${b.payLaterUrl ? `
+          <!-- Pay-later button (locked) -->
+          <tr>
+            <td style="padding: 0 32px 24px 32px; text-align: center;">
+              <a href="${esc(b.payLaterUrl)}" style="display: inline-block; background: #003e79; color: #ffffff; padding: 13px 34px; border-radius: 999px; text-decoration: none; font-weight: 700; font-size: 15px;">PAY ${esc(vars.amount)} ONLINE</a>
+              <p style="margin: 10px 0 0 0; font-size: 12px; color: #6e6e73;">Prefer to pay in person? You can also settle up at the rink.</p>
+            </td>
+          </tr>` : ''}
 
           <!-- Arrival info (editable) -->
           <tr>
@@ -265,7 +285,9 @@ export function buildIceBookingReminderHtml(b: IceBookingEmailData, fields: Reco
                       ${b.notes ? `<tr><td style="padding: 4px 0; color: #6e6e73; font-size: 13px;">Notes</td><td style="padding: 4px 0; font-weight: 600;">${esc(b.notes)}</td></tr>` : ''}
                       <tr>
                         <td style="padding: 4px 0; color: #6e6e73; font-size: 13px;">Payment</td>
-                        <td style="padding: 4px 0;"><span style="background-color: #dcfce7; color: #166534; font-size: 11px; font-weight: 700; padding: 3px 10px; border-radius: 20px;">PAID &middot; ${esc(vars.amount)}</span></td>
+                        <td style="padding: 4px 0;">${b.payLaterUrl
+                          ? `<span style="background-color: #fef3c7; color: #92400e; font-size: 11px; font-weight: 700; padding: 3px 10px; border-radius: 20px;">DUE &middot; ${esc(vars.amount)}</span>`
+                          : `<span style="background-color: #dcfce7; color: #166534; font-size: 11px; font-weight: 700; padding: 3px 10px; border-radius: 20px;">PAID &middot; ${esc(vars.amount)}</span>`}</td>
                       </tr>
                     </table>
                   </td>
@@ -312,7 +334,9 @@ export function buildIceBookingReminderHtml(b: IceBookingEmailData, fields: Reco
 /** Staff alert to John + Johnny on every paid booking */
 export function buildIceBookingStaffHtml(b: IceBookingEmailData, fields: Record<string, string>): string {
   const vars = iceBookingVars(b);
-  const introText = sub(fields.intro || 'New paid ice booking just came in.', vars);
+  const introText = b.payLaterUrl
+    ? sub('New PAY LATER ice booking just came in - payment has not been collected yet.', vars)
+    : sub(fields.intro || 'New paid ice booking just came in.', vars);
 
   const row = (label: string, value: string) => `
                       <tr>
@@ -346,7 +370,9 @@ export function buildIceBookingStaffHtml(b: IceBookingEmailData, fields: Record<
                     <table width="100%" cellpadding="0" cellspacing="0">
                       ${row('Rink', esc(vars.venueName) + (b.rinkName ? ` - ${esc(b.rinkName)}` : ''))}
                       ${row('When', `${esc(vars.date)}, ${esc(vars.startTime)} - ${esc(vars.endTime)}`)}
-                      ${row('Paid', `<span style="background-color: #dcfce7; color: #166534; font-size: 11px; font-weight: 700; padding: 3px 10px; border-radius: 20px;">${esc(vars.amount)}</span>`)}
+                      ${b.payLaterUrl
+                        ? row('Payment', `<span style="background-color: #fef3c7; color: #92400e; font-size: 11px; font-weight: 700; padding: 3px 10px; border-radius: 20px;">UNPAID - PAY LATER &middot; ${esc(vars.amount)}</span>`)
+                        : row('Paid', `<span style="background-color: #dcfce7; color: #166534; font-size: 11px; font-weight: 700; padding: 3px 10px; border-radius: 20px;">${esc(vars.amount)}</span>`)}
                       ${row('Name', esc(b.name))}
                       ${row('Email', `<a href="mailto:${esc(b.email)}" style="color: #0e7fb8; text-decoration: none;">${esc(b.email)}</a>`)}
                       ${b.phone ? row('Phone', esc(b.phone)) : ''}

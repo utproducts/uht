@@ -46,7 +46,7 @@ export async function runIceSettleSweep(env: any): Promise<{ settled: number; re
 
     if (session.payment_status === 'paid') {
       const claim = await db.prepare(
-        "UPDATE ice_slots SET status = 'booked', updated_at = datetime('now') WHERE id = ? AND status = 'held'"
+        "UPDATE ice_slots SET status = 'booked', paid_at = datetime('now'), updated_at = datetime('now') WHERE id = ? AND status = 'held'"
       ).bind(slot.id).run();
       if ((claim.meta?.changes || 0) > 0) {
         out.settled++;
@@ -63,6 +63,38 @@ export async function runIceSettleSweep(env: any): Promise<{ settled: number; re
       console.log(`Ice settle sweep: released expired hold ${slot.id} (${slot.date} ${slot.start_time})`);
     }
     // session still open: leave the hold alone
+  }
+
+  // Pay-later bookings that paid through the standing link but never landed
+  // back on the confirmation page: check their last checkout session and
+  // stamp paid_at. The slot is already booked either way, so expired
+  // sessions are simply ignored (the link mints a fresh session per click).
+  const unpaid = await db.prepare(`
+    SELECT id, stripe_payment_intent_id FROM ice_slots
+    WHERE status = 'booked' AND pay_later = 1 AND paid_at IS NULL
+      AND stripe_payment_intent_id LIKE 'cs_%'
+      AND updated_at < datetime('now', '-20 minutes')
+    ORDER BY updated_at ASC
+    LIMIT 10
+  `).all();
+  for (const slot of ((unpaid.results || []) as any[])) {
+    out.checked++;
+    try {
+      const sres = await fetch(`https://api.stripe.com/v1/checkout/sessions/${slot.stripe_payment_intent_id}`, {
+        headers: { Authorization: `Bearer ${env.STRIPE_SECRET_KEY}` },
+      });
+      if (!sres.ok) continue;
+      const session: any = await sres.json();
+      if (session.payment_status === 'paid') {
+        const claim = await db.prepare(
+          "UPDATE ice_slots SET paid_at = datetime('now'), updated_at = datetime('now') WHERE id = ? AND paid_at IS NULL"
+        ).bind(slot.id).run();
+        if ((claim.meta?.changes || 0) > 0) {
+          out.settled++;
+          console.log(`Ice settle sweep: pay-later booking ${slot.id} paid via link`);
+        }
+      }
+    } catch { continue; }
   }
 
   return out;
@@ -116,6 +148,7 @@ export async function runIceReminderSweep(env: any): Promise<{ sent: number }> {
       email: slot.booked_by_email || '',
       phone: slot.booked_by_phone || null,
       notes: slot.notes || null,
+      payLaterUrl: (slot.pay_later && !slot.paid_at) ? `https://uht.chad-157.workers.dev/api/ice-booking/pay/${slot.id}` : null,
     };
     const vars = iceBookingVars(booking);
     try {
@@ -162,6 +195,7 @@ export async function sendIceBookingEmails(env: any, db: any, slot: any): Promis
     email: slot.booked_by_email || '',
     phone: slot.booked_by_phone || null,
     notes: slot.notes || null,
+    payLaterUrl: (slot.pay_later && !slot.paid_at) ? `https://uht.chad-157.workers.dev/api/ice-booking/pay/${slot.id}` : null,
   };
   const vars = iceBookingVars(booking);
 

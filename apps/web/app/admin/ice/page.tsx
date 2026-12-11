@@ -18,6 +18,8 @@ interface Slot {
   notes: string | null;
   venue_name: string;
   rink_name: string;
+  pay_later?: number;
+  paid_at?: string | null;
 }
 
 interface Booking {
@@ -33,6 +35,8 @@ interface Booking {
   status: string;
   stripe_payment_intent_id: string | null;
   created_at: string;
+  pay_later?: number;
+  paid_at?: string | null;
 }
 
 // --- Time Formatter ---
@@ -431,7 +435,33 @@ function SlotsTable({ slots, onDelete, onRefresh }: { slots: Slot[]; onDelete: (
 }
 
 // --- Bookings Table ---
-function BookingsTable({ bookings }: { bookings: Booking[] }) {
+function BookingsTable({ bookings, onChanged }: { bookings: Booking[]; onChanged: () => void }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
+
+  // Pay-later helpers: unpaid rows get a Mark paid button (cash/check at the
+  // rink) and a copyable standing pay link to text or email the customer
+  const markPaid = async (b: Booking) => {
+    if (!confirm(`Mark ${b.booked_by_name || 'this booking'} as paid ($${(b.price_cents / 100).toFixed(0)} collected)?`)) return;
+    setBusy(b.id);
+    try {
+      const token = localStorage.getItem('uht_token');
+      const res = await fetch(`${API_BASE}/admin/slots/${b.id}/mark-paid`, {
+        method: 'POST',
+        headers: { 'X-Dev-Bypass': 'true', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      });
+      const j = await res.json();
+      if (!j.success) alert(j.error || 'Could not mark paid');
+      else onChanged();
+    } catch { alert('Network error'); }
+    setBusy(null);
+  };
+  const copyPayLink = (b: Booking) => {
+    const url = `${API_BASE}/pay/${b.id}`;
+    try { navigator.clipboard.writeText(url); setCopied(b.id); setTimeout(() => setCopied(null), 1500); }
+    catch { window.prompt('Copy the pay link:', url); }
+  };
+
   if (bookings.length === 0) {
     return (
       <div className="bg-white rounded-2xl shadow-lg p-6 text-center text-[#86868b]">
@@ -455,11 +485,14 @@ function BookingsTable({ bookings }: { bookings: Booking[] }) {
               <th className="px-4 py-2 font-semibold text-[#6e6e73]">Email</th>
               <th className="px-4 py-2 font-semibold text-[#6e6e73]">Phone</th>
               <th className="px-4 py-2 font-semibold text-[#6e6e73]">Amount</th>
+              <th className="px-4 py-2 font-semibold text-[#6e6e73]">Payment</th>
               <th className="px-4 py-2 font-semibold text-[#6e6e73]">Status</th>
             </tr>
           </thead>
           <tbody>
-            {bookings.map((b) => (
+            {bookings.map((b) => {
+              const unpaid = b.status === 'booked' && !!b.pay_later && !b.paid_at;
+              return (
               <tr key={b.id} className="border-b border-gray-50 hover:bg-[#f5f5f7]">
                 <td className="px-4 py-2.5 whitespace-nowrap">
                   {new Date(b.date + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
@@ -468,7 +501,26 @@ function BookingsTable({ bookings }: { bookings: Booking[] }) {
                 <td className="px-4 py-2.5 font-medium">{b.booked_by_name}</td>
                 <td className="px-4 py-2.5 text-[#6e6e73]">{b.booked_by_email}</td>
                 <td className="px-4 py-2.5 text-[#6e6e73]">{b.booked_by_phone}</td>
-                <td className="px-4 py-2.5 font-semibold text-green-600">${(b.price_cents / 100).toFixed(0)}</td>
+                <td className={`px-4 py-2.5 font-semibold ${unpaid ? 'text-amber-600' : 'text-green-600'}`}>${(b.price_cents / 100).toFixed(0)}</td>
+                <td className="px-4 py-2.5 whitespace-nowrap">
+                  {b.status === 'held' ? (
+                    <span className="text-xs font-medium px-2 py-1 rounded bg-amber-100 text-amber-700">in checkout</span>
+                  ) : unpaid ? (
+                    <div className="flex flex-col items-start gap-1">
+                      <span className="text-xs font-bold px-2 py-1 rounded bg-amber-100 text-amber-700">UNPAID</span>
+                      <button onClick={() => markPaid(b)} disabled={busy === b.id}
+                        className="text-[11px] font-semibold text-[#0a6ebd] hover:underline disabled:opacity-50">
+                        {busy === b.id ? 'Saving...' : 'Mark paid'}
+                      </button>
+                      <button onClick={() => copyPayLink(b)}
+                        className="text-[11px] font-semibold text-[#0a6ebd] hover:underline">
+                        {copied === b.id ? 'Copied!' : 'Copy pay link'}
+                      </button>
+                    </div>
+                  ) : (
+                    <span className="text-xs font-bold px-2 py-1 rounded bg-green-100 text-green-700">PAID</span>
+                  )}
+                </td>
                 <td className="px-4 py-2.5">
                   <span className={`text-xs font-medium px-2 py-1 rounded ${
                     b.status === 'booked' ? 'bg-blue-100 text-blue-700' :
@@ -478,7 +530,8 @@ function BookingsTable({ bookings }: { bookings: Booking[] }) {
                   </span>
                 </td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
       </div>
@@ -537,7 +590,7 @@ export default function AdminIcePage() {
   const totalSlots = slots.length;
   const available = slots.filter((s) => s.status === 'available').length;
   const booked = slots.filter((s) => s.status === 'booked').length;
-  const revenue = slots.filter((s) => s.status === 'booked').reduce((sum, s) => sum + s.price_cents, 0);
+  const revenue = slots.filter((s) => s.status === 'booked' && (!s.pay_later || s.paid_at)).reduce((sum, s) => sum + s.price_cents, 0);
 
   return (
     <div className="bg-[#fafafa] min-h-full">
@@ -634,7 +687,7 @@ export default function AdminIcePage() {
             <SlotsTable slots={slots} onDelete={handleDeleteSlot} onRefresh={loadSlots} />
           </>
         ) : (
-          <BookingsTable bookings={bookings} />
+          <BookingsTable bookings={bookings} onChanged={loadBookings} />
         )}
       </div>
     </div>
