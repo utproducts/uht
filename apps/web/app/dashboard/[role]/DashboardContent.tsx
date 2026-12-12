@@ -481,14 +481,20 @@ export function AdminDash() {
       // "completed" collective — no stored state, so the split updates
       // itself after every event.
       const endOf = (e: any) => String(e.end_date || e.start_date || '').slice(0, 10);
-      const completedSeason = all.filter((e: any) => endOf(e) && endOf(e) < today);
+      const completedAll = all.filter((e: any) => endOf(e) && endOf(e) < today);
+      // Count the current Aug-May season separately: past-season events were
+      // paid off-platform ($0 in the system), so "already played" should
+      // read as this season's weekends, not every event in history
+      const seasonStartYear = new Date().getMonth() + 1 >= 8 ? new Date().getFullYear() : new Date().getFullYear() - 1;
+      const seasonFrom = `${seasonStartYear}-08-01`;
       mergeStats({
         upcomingEvents: upcoming.length,
         totalEvents: all.length,
         totalTeams: all.reduce((s: number, e: any) => s + (e.registration_count || 0), 0),
         totalRevenue: all.reduce((s: number, e: any) => s + (e.total_revenue_cents || 0), 0),
-        completedRevenueCents: completedSeason.reduce((s: number, e: any) => s + (e.total_revenue_cents || 0), 0),
-        completedEventsCount: completedSeason.length,
+        completedRevenueCents: completedAll.reduce((s: number, e: any) => s + (e.total_revenue_cents || 0), 0),
+        completedEventsCount: completedAll.filter((e: any) => endOf(e) >= seasonFrom).length,
+        completedLegacyCount: completedAll.filter((e: any) => endOf(e) < seasonFrom).length,
         upcomingRevenueCents: upcoming.reduce((s: number, e: any) => s + (e.total_revenue_cents || 0), 0),
         inProgressCount: upcoming.filter((e: any) => String(e.start_date || '').slice(0, 10) <= today).length,
       });
@@ -574,7 +580,7 @@ export function AdminDash() {
                 <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-4">
                   <p className="text-xs font-semibold text-emerald-700 mb-1">Completed Events</p>
                   <p className="text-2xl font-bold text-emerald-700 whitespace-nowrap">{money(done)}</p>
-                  <p className="text-xs text-[#86868b] mt-1">{stats?.completedEventsCount || 0} event{stats?.completedEventsCount === 1 ? '' : 's'} already played</p>
+                  <p className="text-xs text-[#86868b] mt-1">{stats?.completedEventsCount || 0} event{stats?.completedEventsCount === 1 ? '' : 's'} played this season{stats?.completedLegacyCount ? ` · ${stats.completedLegacyCount} past-season events (paid off-platform)` : ''}</p>
                   <p className="text-[11px] text-amber-700 mt-0.5">(includes {money(doneOwed)} still owed)</p>
                 </div>
                 <div className="rounded-xl border border-[#bfd9f2] bg-[#f0f7ff] p-4">
