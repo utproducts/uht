@@ -26,9 +26,9 @@ export default function ThreeStarsRulesPage() {
           <div className="absolute -top-16 -right-16 w-64 h-64 rounded-full bg-[#39ff14]/10 blur-3xl" />
           <div className="relative flex flex-col sm:flex-row sm:items-center gap-4 justify-between">
             <div>
-              <p className="text-xs font-bold tracking-[0.3em] text-[#39ff14] mb-1.5">INVITE ONLY · JUNE 11-13, 2027</p>
+              <p className="text-xs font-bold tracking-[0.3em] text-[#39ff14] mb-1.5">CHICAGO OPEN · JUNE 4-6, 2027 · NEARLY SOLD OUT</p>
               <h2 className="text-xl font-bold text-white">Every star is a <span className="bg-gradient-to-r from-[#39ff14] to-[#00ccff] bg-clip-text text-transparent">Lights Out Invitational</span> invite</h2>
-              <p className="text-white/70 text-sm mt-1.5">Earn a star at any UHT event this season and your player is invited to the first-ever glow-in-the-dark tournament in St. Louis.</p>
+              <p className="text-white/70 text-sm mt-1.5">Earn a star at any UHT event this season and your player can register for Lights Out Chicago right now. St. Louis sold out in 7 days - Chicago is nearly sold out after one week.</p>
             </div>
             <span className="shrink-0 self-start sm:self-center px-5 py-2.5 rounded-full text-sm font-bold bg-gradient-to-r from-[#39ff14] to-[#00ccff] text-[#04091a]">See the Invitational</span>
           </div>
@@ -111,10 +111,11 @@ export default function ThreeStarsRulesPage() {
           <h2 className="text-xl font-bold text-[#1d1d1f] mb-3">What a star earns</h2>
           <p className="text-sm text-[#3c3c43] leading-relaxed">
             Beyond the announcement at the rink and in the app, every Three Stars selection earns the
-            player an invitation to the <strong>Lights Out Invitational</strong> - the invite-only,
-            glow-in-the-dark tournament held June 11-13, 2027 in St. Louis. One star at any UHT event
+            player an invitation to the <strong>Lights Out Invitational</strong> - the glow-in-the-dark
+            tournament series. St. Louis (June 11-13, 2027) sold out in 7 days; Chicago (June 4-6, 2027
+            in Rosemont) is open for registration now and nearly sold out. One star at any UHT event
             this season is enough; every invite is verified against the official scoresheets.{' '}
-            <a href="/lights-out" className="text-[#0077b0] font-semibold hover:underline">Learn more and claim a spot.</a>
+            <a href="/lights-out/chicago/" className="text-[#0077b0] font-semibold hover:underline">Register for Chicago.</a>
           </p>
         </div>
 

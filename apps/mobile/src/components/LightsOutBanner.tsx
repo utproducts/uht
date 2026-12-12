@@ -27,31 +27,32 @@ export default function LightsOutBanner({ pitch, variant = 'hero' }: { pitch?: s
     // Compact: shaped like a regular event card, dressed in the dark glow
     return (
       <TouchableOpacity activeOpacity={0.85}
-        onPress={() => Linking.openURL('https://ultimatetournaments.com/lights-out')}>
+        onPress={() => Linking.openURL('https://ultimatetournaments.com/lights-out/chicago/')}>
         <LinearGradient colors={['#04091a', '#0a1c3d', '#04091a']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
           style={loStyles.card}>
           <View style={[loStyles.orb, { width: 150, height: 150, borderRadius: 75, backgroundColor: 'rgba(57,255,20,0.10)', top: -50, right: -40 }]} />
           <View style={loStyles.cardRow}>
             <Animated.Image
-              source={{ uri: 'https://ultimatetournaments.com/lights-out-logo.png' }}
+              source={{ uri: 'https://ultimatetournaments.com/lights-out-chicago-logo.png' }}
               style={[loStyles.cardLogo, { transform: [{ translateY: float.interpolate({ inputRange: [0, 1], outputRange: [0, -3] }) }] }]}
               resizeMode="contain"
             />
             <View style={loStyles.cardInfo}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                 <Text style={loStyles.cardName} numberOfLines={2} maxFontSizeMultiplier={1.2}>
-                  <Text style={loStyles.titleGlow}>Lights Out</Text> Invitational
+                  <Text style={loStyles.titleGlow}>Lights Out</Text> Chicago
                 </Text>
                 <View style={loStyles.cardPill}>
                   <Animated.View style={[loStyles.badgeDot, { width: 5, height: 5, opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.35, 1] }) }]} />
-                  <Text style={loStyles.cardPillText} maxFontSizeMultiplier={1.1}>SOLD OUT</Text>
+                  <Text style={loStyles.cardPillText} maxFontSizeMultiplier={1.1}>OPEN NOW</Text>
                 </View>
               </View>
-              <Text style={loStyles.cardDates} maxFontSizeMultiplier={1.2}>June 11-13, 2027</Text>
+              <Text style={loStyles.cardDates} maxFontSizeMultiplier={1.2}>June 4-6, 2027</Text>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3, marginTop: 2 }}>
                 <Ionicons name="location-outline" size={14} color="rgba(255,255,255,0.55)" />
-                <Text style={loStyles.cardLocation} maxFontSizeMultiplier={1.2}>St. Louis, MO</Text>
+                <Text style={loStyles.cardLocation} maxFontSizeMultiplier={1.2}>Rosemont (Chicago), IL</Text>
               </View>
+              <Text style={loStyles.cardLimited} maxFontSizeMultiplier={1.2}>Nearly sold out after one week</Text>
             </View>
             <Ionicons name="chevron-forward" size={20} color="#39ff14" />
           </View>
@@ -64,7 +65,7 @@ export default function LightsOutBanner({ pitch, variant = 'hero' }: { pitch?: s
 
   return (
     <TouchableOpacity activeOpacity={0.92}
-      onPress={() => Linking.openURL('https://ultimatetournaments.com/lights-out')}>
+      onPress={() => Linking.openURL('https://ultimatetournaments.com/lights-out/chicago/')}>
       <LinearGradient colors={['#04091a', '#071530', '#04091a']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
         style={loStyles.banner}>
         {/* ambient glow orbs */}
@@ -72,26 +73,26 @@ export default function LightsOutBanner({ pitch, variant = 'hero' }: { pitch?: s
         <View style={[loStyles.orb, { backgroundColor: 'rgba(0,204,255,0.12)', bottom: -80, left: -70 }]} />
 
         <Animated.Image
-          source={{ uri: 'https://ultimatetournaments.com/lights-out-logo.png' }}
+          source={{ uri: 'https://ultimatetournaments.com/lights-out-chicago-logo.png' }}
           style={[loStyles.logo, { transform: [{ translateY: float.interpolate({ inputRange: [0, 1], outputRange: [0, -7] }) }] }]}
           resizeMode="contain"
         />
         <View style={loStyles.badge}>
           <Animated.View style={[loStyles.badgeDot, { opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.35, 1] }) }]} />
-          <Text style={loStyles.badgeText} maxFontSizeMultiplier={1.2}>SOLD OUT</Text>
+          <Text style={loStyles.badgeText} maxFontSizeMultiplier={1.2}>CHICAGO IS OPEN</Text>
         </View>
         <Text style={loStyles.title} maxFontSizeMultiplier={1.2}>
-          <Text style={loStyles.titleGlow}>LIGHTS OUT</Text> INVITATIONAL
+          <Text style={loStyles.titleGlow}>LIGHTS OUT</Text> CHICAGO
         </Text>
-        <Text style={loStyles.dates} maxFontSizeMultiplier={1.2}>JUNE 11-13, 2027 · ST. LOUIS</Text>
+        <Text style={loStyles.dates} maxFontSizeMultiplier={1.2}>JUNE 4-6, 2027 · ROSEMONT (CHICAGO), IL</Text>
         <Text style={loStyles.pitch} maxFontSizeMultiplier={1.2}>
-          {pitch || 'Sold out in 7 days. A second location could be announced within 2 weeks - join the waitlist for first access.'}
+          {pitch || 'St. Louis sold out in 7 days. Chicago is open now and nearly sold out after one week - a Three Stars selection gets your player in.'}
         </Text>
         <LinearGradient colors={['#39ff14', '#00ccff']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={loStyles.ctaWrap}>
-          <Text style={loStyles.ctaText} maxFontSizeMultiplier={1.2}>SEE THE INVITATIONAL</Text>
+          <Text style={loStyles.ctaText} maxFontSizeMultiplier={1.2}>REGISTER FOR CHICAGO</Text>
         </LinearGradient>
         <Text style={loStyles.limited} maxFontSizeMultiplier={1.2}>
-          EXTREMELY LIMITED EVENT · A $200 DEPOSIT HOLDS YOUR SPOT
+          EXTREMELY LIMITED EVENT · A $200 DEPOSIT HOLDS YOUR SPOT · ALL SWAG INCLUDED
         </Text>
 
         {/* glowing ice line across the bottom edge */}
