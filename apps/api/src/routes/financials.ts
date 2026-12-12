@@ -621,7 +621,29 @@ financialRoutes.get('/by-city', authMiddleware, requireRole('admin'), async (c) 
 // Lightweight expected-revenue figure for the admin overview dashboard
 financialRoutes.get('/outstanding', authMiddleware, requireRole('admin', 'director'), async (c) => {
   const row = await c.env.DB.prepare(OWED_SQL).first<any>();
-  return c.json({ success: true, data: { owed_cents: row?.owed_cents || 0, owing_teams: row?.owing_teams || 0 } });
+  // Same owed formula split by whether the event has been played, so the
+  // dashboard can fold owed money into its completed/upcoming buckets
+  const OWED_EXPR = `MAX(0,
+    COALESCE(NULLIF(ed.price_cents, 0), er.payment_amount_cents, 0)
+    - COALESCE(er.discount_cents, 0)
+    - MAX(COALESCE(er.amount_paid_cents,0), COALESCE(er.card_paid_cents,0), CASE WHEN er.payment_status IN ('paid','partial') THEN COALESCE(er.payment_amount_cents,0) ELSE 0 END)
+  )`;
+  const split = await c.env.DB.prepare(`
+    SELECT
+      COALESCE(SUM(CASE WHEN date(COALESCE(e.end_date, e.start_date)) < date('now') THEN ${OWED_EXPR} ELSE 0 END), 0) as completed_owed_cents,
+      COALESCE(SUM(CASE WHEN date(COALESCE(e.end_date, e.start_date)) >= date('now') THEN ${OWED_EXPR} ELSE 0 END), 0) as upcoming_owed_cents
+    FROM event_registrations er
+    JOIN events e ON e.id = er.event_id
+    LEFT JOIN event_divisions ed ON ed.id = er.event_division_id
+    WHERE er.status = 'approved' AND er.payment_status NOT IN ('comp', 'paid')
+      AND e.status NOT IN ('cancelled', 'draft')
+  `).first<any>();
+  return c.json({ success: true, data: {
+    owed_cents: row?.owed_cents || 0,
+    owing_teams: row?.owing_teams || 0,
+    completed_owed_cents: split?.completed_owed_cents || 0,
+    upcoming_owed_cents: split?.upcoming_owed_cents || 0,
+  } });
 });
 
 // The teams behind that number: who owes, how much, for which event — same

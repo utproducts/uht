@@ -503,13 +503,18 @@ export function AdminDash() {
       if (appJson?.success) mergeStats({ appUsers: appJson.data?.app_accounts || 0, pushUsers: appJson.data?.push_users || 0 });
     });
     getJson(`${API}/financials/outstanding`).then(owedJson => {
-      if (owedJson?.success) mergeStats({ owedCents: owedJson.data?.owed_cents || 0, owingTeams: owedJson.data?.owing_teams || 0 });
+      if (owedJson?.success) mergeStats({
+        owedCents: owedJson.data?.owed_cents || 0,
+        owingTeams: owedJson.data?.owing_teams || 0,
+        completedOwedCents: owedJson.data?.completed_owed_cents || 0,
+        upcomingOwedCents: owedJson.data?.upcoming_owed_cents || 0,
+      });
     });
     getJson(`${API}/financials/payment-methods`).then(payJson => {
       setPaymentMethods(payJson?.success ? (payJson.data || []) : []);
     });
     getJson(`${API}/analytics/reports/lights-out-stats`).then(loJson => {
-      if (loJson?.success) mergeStats({ loViews: loJson.data?.views || 0, loViews7d: loJson.data?.views_7d || 0, loRegs: loJson.data?.registrations || 0, loReqs: loJson.data?.invite_requests || 0 });
+      if (loJson?.success) mergeStats({ loViews: loJson.data?.views || 0, loViews7d: loJson.data?.views_7d || 0, loRegs: loJson.data?.registrations || 0, loReqs: loJson.data?.invite_requests || 0, loCollectedCents: loJson.data?.collected_cents || 0, loOwedCents: loJson.data?.owed_cents || 0 });
     });
   }, []);
 
@@ -549,30 +554,46 @@ export function AdminDash() {
         </div>
       </div>
 
-      {/* Completed vs Upcoming collected revenue */}
+      {/* Completed vs Upcoming revenue (collected + still owed), plus Lights Out */}
       {stats?.completedRevenueCents != null && (() => {
-        const done = stats?.completedRevenueCents || 0;
-        const ahead = stats?.upcomingRevenueCents || 0;
+        const doneOwed = stats?.completedOwedCents || 0;
+        const aheadOwed = stats?.upcomingOwedCents || 0;
+        const done = (stats?.completedRevenueCents || 0) + doneOwed;
+        const ahead = (stats?.upcomingRevenueCents || 0) + aheadOwed;
         const tot = done + ahead;
         const pct = tot > 0 ? Math.round((done / tot) * 100) : 0;
+        const loOwed = stats?.loOwedCents || 0;
+        const lo = (stats?.loCollectedCents || 0) + loOwed;
         const money = (c: number) => `$${Math.round(c / 100).toLocaleString()}`;
         return (
           <>
-            <SectionTitle>Collected Revenue</SectionTitle>
+            <SectionTitle>Revenue: Completed vs Upcoming</SectionTitle>
             <div className="bg-white rounded-2xl border border-[#e8e8ed] shadow-[0_1px_10px_-4px_rgba(0,0,0,0.06)] p-5">
-              <p className="text-xs text-[#86868b] mb-4">Money already collected, split by whether the event has been played. Upcoming rolls into Completed on its own after each event ends.</p>
+              <p className="text-xs text-[#86868b] mb-4">Total revenue (collected plus still owed), split by whether the event has been played. Upcoming rolls into Completed on its own after each event ends.</p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-4">
                   <p className="text-xs font-semibold text-emerald-700 mb-1">Completed Events</p>
                   <p className="text-2xl font-bold text-emerald-700 whitespace-nowrap">{money(done)}</p>
                   <p className="text-xs text-[#86868b] mt-1">{stats?.completedEventsCount || 0} event{stats?.completedEventsCount === 1 ? '' : 's'} already played</p>
+                  <p className="text-[11px] text-amber-700 mt-0.5">(includes {money(doneOwed)} still owed)</p>
                 </div>
                 <div className="rounded-xl border border-[#bfd9f2] bg-[#f0f7ff] p-4">
                   <p className="text-xs font-semibold text-[#003e79] mb-1">Upcoming Events</p>
                   <p className="text-2xl font-bold text-[#003e79] whitespace-nowrap">{money(ahead)}</p>
-                  <p className="text-xs text-[#86868b] mt-1">collected for {stats?.upcomingEvents || 0} event{stats?.upcomingEvents === 1 ? '' : 's'} still to play{stats?.inProgressCount ? ` · ${stats.inProgressCount} in progress now` : ''}</p>
+                  <p className="text-xs text-[#86868b] mt-1">{stats?.upcomingEvents || 0} event{stats?.upcomingEvents === 1 ? '' : 's'} still to play{stats?.inProgressCount ? ` · ${stats.inProgressCount} in progress now` : ''}</p>
+                  <p className="text-[11px] text-amber-700 mt-0.5">(includes {money(aheadOwed)} still owed)</p>
                 </div>
               </div>
+              {stats?.loCollectedCents != null && (
+                <div className="mt-4 rounded-xl border border-[#39ff14]/40 bg-[#04091a] p-4 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-[#39ff14] mb-1">Lights Out Series</p>
+                    <p className="text-2xl font-bold text-white whitespace-nowrap">{money(lo)}</p>
+                    <p className="text-xs text-[#7fd8ff] mt-1">total revenue · St. Louis + Chicago · separate from the event buckets above</p>
+                  </div>
+                  <p className="text-[11px] text-[#ffb84d]">(includes {money(loOwed)} still owed in deposit balances)</p>
+                </div>
+              )}
               {tot > 0 && (
                 <div className="mt-4">
                   <div className="h-2.5 rounded-full bg-[#f0f0f2] overflow-hidden flex">

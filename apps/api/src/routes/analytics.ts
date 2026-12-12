@@ -870,10 +870,15 @@ analyticsRoutes.get('/reports/lights-out-stats', authMiddleware, requireRole('ad
     .catch(() => c.env.DB.prepare(viewsSql('')).first<any>()); // index missing (fresh/local DB)
   // Registered = actually paid; invite requests are their own bucket, and
   // abandoned checkouts count as neither
+  // Revenue: collected = everything paid in (full price or deposit);
+  // owed = the $350 balance deposit families still carry ($550 full price
+  // minus what they have paid). Refunds are excluded from both.
   const regs = await c.env.DB.prepare(
     `SELECT
        SUM(status NOT LIKE 'invite_%' AND COALESCE(amount_paid_cents, 0) > 0) as paid,
-       SUM(status LIKE 'invite_%') as requested
+       SUM(status LIKE 'invite_%') as requested,
+       COALESCE(SUM(CASE WHEN status != 'refunded' THEN COALESCE(amount_paid_cents, 0) ELSE 0 END), 0) as collected_cents,
+       COALESCE(SUM(CASE WHEN status != 'refunded' AND COALESCE(amount_paid_cents, 0) > 0 THEN MAX(0, 55000 - COALESCE(amount_paid_cents, 0)) ELSE 0 END), 0) as owed_cents
      FROM lights_out_registrations`
   ).first<any>();
   return c.json({
@@ -885,6 +890,8 @@ analyticsRoutes.get('/reports/lights-out-stats', authMiddleware, requireRole('ad
       registrations: regs?.paid || 0,
       paid_registrations: regs?.paid || 0,
       invite_requests: regs?.requested || 0,
+      collected_cents: regs?.collected_cents || 0,
+      owed_cents: regs?.owed_cents || 0,
     },
   });
 });
