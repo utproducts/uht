@@ -476,11 +476,23 @@ export function AdminDash() {
       const today = new Date().toISOString().split('T')[0];
       const upcoming = all.filter((e: any) => String(e.end_date || '') >= today);
       setEvents(upcoming);
+      // Completed vs upcoming collected money: an event's revenue counts as
+      // "upcoming" until its end date passes, then rolls into "completed" —
+      // no stored state, so the split updates itself after every event.
+      const seasonStartYear = new Date().getMonth() + 1 >= 8 ? new Date().getFullYear() : new Date().getFullYear() - 1;
+      const seasonFrom = `${seasonStartYear}-08-01`;
+      const endOf = (e: any) => String(e.end_date || e.start_date || '').slice(0, 10);
+      const completedSeason = all.filter((e: any) => endOf(e) && endOf(e) < today && endOf(e) >= seasonFrom);
       mergeStats({
         upcomingEvents: upcoming.length,
         totalEvents: all.length,
         totalTeams: all.reduce((s: number, e: any) => s + (e.registration_count || 0), 0),
         totalRevenue: all.reduce((s: number, e: any) => s + (e.total_revenue_cents || 0), 0),
+        completedRevenueCents: completedSeason.reduce((s: number, e: any) => s + (e.total_revenue_cents || 0), 0),
+        completedEventsCount: completedSeason.length,
+        upcomingRevenueCents: upcoming.reduce((s: number, e: any) => s + (e.total_revenue_cents || 0), 0),
+        inProgressCount: upcoming.filter((e: any) => String(e.start_date || '').slice(0, 10) <= today).length,
+        seasonLabel: `${seasonStartYear}-${String(seasonStartYear + 1).slice(2)}`,
       });
     }).finally(() => setLoadingStats(false));
     getJson(`${API}/analytics/reports/pending-registrations`).then(pendJson => {
@@ -538,6 +550,47 @@ export function AdminDash() {
           {pendingCount > 0 && <p className="text-xs text-amber-600 mt-1 font-medium">Needs attention</p>}
         </div>
       </div>
+
+      {/* Completed vs Upcoming collected revenue */}
+      {stats?.completedRevenueCents != null && (() => {
+        const done = stats?.completedRevenueCents || 0;
+        const ahead = stats?.upcomingRevenueCents || 0;
+        const tot = done + ahead;
+        const pct = tot > 0 ? Math.round((done / tot) * 100) : 0;
+        const money = (c: number) => `$${Math.round(c / 100).toLocaleString()}`;
+        return (
+          <>
+            <SectionTitle>Collected Revenue</SectionTitle>
+            <div className="bg-white rounded-2xl border border-[#e8e8ed] shadow-[0_1px_10px_-4px_rgba(0,0,0,0.06)] p-5">
+              <p className="text-xs text-[#86868b] mb-4">Money already collected, split by whether the event has been played. Upcoming rolls into Completed on its own after each event ends.</p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-4">
+                  <p className="text-xs font-semibold text-emerald-700 mb-1">Completed Events ({stats?.seasonLabel} season)</p>
+                  <p className="text-2xl font-bold text-emerald-700 whitespace-nowrap">{money(done)}</p>
+                  <p className="text-xs text-[#86868b] mt-1">{stats?.completedEventsCount || 0} event{stats?.completedEventsCount === 1 ? '' : 's'} already played</p>
+                </div>
+                <div className="rounded-xl border border-[#bfd9f2] bg-[#f0f7ff] p-4">
+                  <p className="text-xs font-semibold text-[#003e79] mb-1">Upcoming Events</p>
+                  <p className="text-2xl font-bold text-[#003e79] whitespace-nowrap">{money(ahead)}</p>
+                  <p className="text-xs text-[#86868b] mt-1">collected for {stats?.upcomingEvents || 0} event{stats?.upcomingEvents === 1 ? '' : 's'} still to play{stats?.inProgressCount ? ` · ${stats.inProgressCount} in progress now` : ''}</p>
+                </div>
+              </div>
+              {tot > 0 && (
+                <div className="mt-4">
+                  <div className="h-2.5 rounded-full bg-[#f0f0f2] overflow-hidden flex">
+                    <div className="h-full bg-emerald-500" style={{ width: `${pct}%` }} />
+                    <div className="h-full bg-[#0e7fb8]" style={{ width: `${100 - pct}%` }} />
+                  </div>
+                  <div className="flex justify-between text-[11px] text-[#86868b] mt-1">
+                    <span>Completed {pct}%</span>
+                    <span>Upcoming {100 - pct}%</span>
+                  </div>
+                </div>
+              )}
+            </div>
+          </>
+        );
+      })()}
 
       {/* Pending Registrations — PRIORITY */}
       {pendingCount > 0 && (
