@@ -2043,6 +2043,7 @@ const chicagoAnnounceEmail = (t: any, pct: number): { subject: string; html: str
       <ul style="margin:0 0 14px;padding-left:20px;">${starList}</ul>
       ${facts}
       <p style="margin:0 0 14px;"><b>Make sure those families know</b> - forward this email or share the link with them. The spots will not wait.</p>
+      <p style="margin:0 0 14px;">And one ask from us: when you pick your Three Stars, please remember your defensemen. They do not always get recognized the way goalies and forwards do, and a Three Stars selection is what earns a player their Lights Out invite.</p>
       ${cta}
       `, CHICAGO_LOGO),
     };
