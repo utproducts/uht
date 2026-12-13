@@ -330,12 +330,20 @@ export async function computeStandings(
           (r as any).split_division = true;
           (r as any).pool_pinned = !!(ord && ord.size > 0);
         });
-        // ...but once games are final, results rank teams INSIDE each pool,
-        // so "1st Blue" seeds resolve from play, not from the drag order.
+        // ...but once games are final, results rank teams INSIDE each pool.
+        // The tiebreak ladder must re-run WITHIN the pool, not reuse the
+        // division-wide rank: a 3-way points tie across both pools (where
+        // head-to-head is skipped) can be a 2-way tie inside one pool,
+        // where head-to-head decides (Elf Games Pee Wee C, 12/13/26).
         for (const pool of ['Blue', 'Grey']) {
           const trio = rows.filter(r => r.pool_name === pool);
-          if (anyFinals) trio.sort((a, b) => (statRank.get(a.team_id) || 99) - (statRank.get(b.team_id) || 99));
-          trio.forEach((r, i) => { r.rank = i + 1; if (anyFinals) r.tiebreaker = statTB.get(r.team_id) || r.tiebreaker; });
+          if (anyFinals) {
+            const finals = finalsByBucket.get(poolKey(divId, null)) || [];
+            trio.forEach(r => { r.tiebreaker = null; });
+            rankPool(trio, finals);
+          } else {
+            trio.forEach((r, i) => { r.rank = i + 1; });
+          }
         }
         poolComplete.set(poolKey(divId, 'Blue'), baseComplete);
         poolComplete.set(poolKey(divId, 'Grey'), baseComplete);
