@@ -121,36 +121,48 @@ export default function LightsOutAdminPage() {
     setSizesBusy(false);
   };
 
-  // A single dropped request (rink wifi, worker hiccup) used to render the
-  // whole page as zeros with no way back but a manual refresh. Retry three
-  // times behind the spinner, and if all fail show a Retry button instead
-  // of an empty page
+  // The old flow gave up after 4 tries inside ~5 seconds and left a dead
+  // "Try again" card, which Chad hit constantly. Now: 6 attempts spread over
+  // ~20s, each with its own 25s abort so a hung connection fails and retries
+  // instead of stalling, the last good payload lives in localStorage (new
+  // tabs and restarts paint instantly from it), and a failed refresh shows
+  // the saved copy with a banner naming the actual error instead of a wall.
   const [loadError, setLoadError] = useState(false);
-  const CACHE_KEY = 'lo-admin-requests-v1';
+  const [loadErrorDetail, setLoadErrorDetail] = useState('');
+  const [cachedAt, setCachedAt] = useState<string | null>(null);
+  const CACHE_KEY = 'lo-admin-requests-v2';
   const load = async (attempt = 0) => {
     if (attempt === 0) setLoadError(false);
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 25000);
     try {
-      const res = await fetch(`${API}/admin/requests`, { headers: hdrs() });
+      const res = await fetch(`${API}/admin/requests`, { headers: hdrs(), signal: ctrl.signal });
+      clearTimeout(timer);
       const j = await res.json();
-      if (!j.success) throw new Error(j.error || 'load failed');
+      if (!j.success) throw new Error(`HTTP ${res.status}: ${j.error || 'load failed'}`);
       setRows(j.data || []);
+      setCachedAt(null);
+      setLoadError(false);
       setLoaded(true);
-      try { sessionStorage.setItem(CACHE_KEY, JSON.stringify(j.data || [])); } catch {}
-    } catch {
-      if (attempt < 3) { setTimeout(() => load(attempt + 1), 700 * Math.pow(2, attempt)); return; }
+      try { localStorage.setItem(CACHE_KEY, JSON.stringify({ at: new Date().toISOString(), data: j.data || [] })); } catch {}
+    } catch (e: any) {
+      clearTimeout(timer);
+      if (attempt < 5) { setTimeout(() => load(attempt + 1), Math.min(800 * Math.pow(2, attempt), 8000)); return; }
+      setLoadErrorDetail(e?.name === 'AbortError' ? 'request timed out' : String(e?.message || e || 'network error'));
       setLoadError(true);
       setLoaded(true);
     }
   };
-  // Paint instantly from the last fetch (same browser tab) while the fresh
-  // copy loads in the background - the page is opened dozens of times a day
-  // at the rink and the ~700-row payload was a spinner wait every time
+  // Paint instantly from the last successful fetch (any tab, any day) while
+  // the fresh copy loads in the background - the page is opened dozens of
+  // times a day at the rink and the ~700-row payload was a spinner wait
   useEffect(() => {
     try {
-      const cached = sessionStorage.getItem(CACHE_KEY);
-      if (cached) {
-        const data = JSON.parse(cached);
-        if (Array.isArray(data) && data.length > 0) { setRows(data); setLoaded(true); }
+      const cached = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
+      if (cached && Array.isArray(cached.data) && cached.data.length > 0) {
+        setRows(cached.data);
+        setCachedAt(cached.at || '');
+        setLoaded(true);
       }
     } catch {}
     load();
@@ -884,11 +896,20 @@ export default function LightsOutAdminPage() {
         );
       })()}
 
+      {loaded && loadError && allRows.length > 0 && (
+        <div className="mb-3 flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5">
+          <p className="text-xs text-amber-800">
+            Could not refresh from the server - showing the saved copy{cachedAt ? ` from ${new Date(cachedAt).toLocaleString()}` : ''}.
+            {loadErrorDetail ? <span className="text-amber-600"> ({loadErrorDetail})</span> : null}
+          </p>
+          <button onClick={() => load()} className="shrink-0 px-4 py-1.5 rounded-lg bg-[#003e79] text-white text-xs font-semibold hover:bg-[#00325f]">Retry</button>
+        </div>
+      )}
       {!loaded ? (
         <div className="flex justify-center py-12"><div className="animate-spin rounded-full h-10 w-10 border-b-2 border-[#003e79]" /></div>
-      ) : loadError ? (
+      ) : loadError && allRows.length === 0 ? (
         <div className="bg-white rounded-2xl shadow-sm border border-[#e8e8ed] p-10 text-center">
-          <p className="text-sm text-[#86868b] mb-4">Could not reach the server - the registrations are safe, they just did not load.</p>
+          <p className="text-sm text-[#86868b] mb-4">Could not reach the server - the registrations are safe, they just did not load.{loadErrorDetail ? ` (${loadErrorDetail})` : ''}</p>
           <button onClick={() => { setLoaded(false); load(); }} className="px-5 py-2.5 rounded-xl bg-[#003e79] text-white text-sm font-semibold hover:bg-[#00325f]">Try again</button>
         </div>
       ) : visible.length === 0 ? (
