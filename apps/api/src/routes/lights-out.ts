@@ -2022,7 +2022,25 @@ const chicagoAnnounceStats = async (db: any) => {
   const pct = Math.floor((((s?.paid || 0) + 33) / 200) * 100 / 5) * 5;
   return { pct };
 };
-const chicagoAnnounceEmail = (t: any, pct: number, registered?: Set<string>): { subject: string; html: string } => {
+// team_id -> full-season Three Stars tallies, so every variant (followers
+// included) can show the complete star list for each team, always current.
+type StarMap = Map<string, { name: string; players: { name: string; stars: number }[] }>;
+const chicagoStarMap = async (db: any): Promise<StarMap> => {
+  const out: StarMap = new Map();
+  const tallies = (await db.prepare(`
+    SELECT g.team_id, t.name AS team_name, TRIM(g.player_name) AS player_name, COUNT(*) AS stars
+    FROM game_three_stars g JOIN teams t ON t.id = g.team_id
+    WHERE g.player_name IS NOT NULL AND g.player_name != ''
+    GROUP BY g.team_id, LOWER(TRIM(g.player_name))
+    ORDER BY t.name, stars DESC, player_name
+  `).all()) as any;
+  for (const r of (tallies.results || []) as any[]) {
+    if (!out.has(r.team_id)) out.set(r.team_id, { name: r.team_name, players: [] });
+    out.get(r.team_id)!.players.push({ name: r.player_name, stars: r.stars });
+  }
+  return out;
+};
+const chicagoAnnounceEmail = (t: any, pct: number, registered?: Set<string>, starMap?: StarMap): { subject: string; html: string } => {
   // Chicago-registered player names, matched loosely (either token order,
   // since scoresheet names arrive both First Last and LAST FIRST).
   const isReg = (name: string) => {
@@ -2039,10 +2057,29 @@ const chicagoAnnounceEmail = (t: any, pct: number, registered?: Set<string>): { 
         <a href="https://ultimatetournaments.com/lights-out/chicago/" style="display:inline-block;background:#39ff14;color:#04091a;text-decoration:none;font-weight:bold;padding:14px 36px;border-radius:10px;font-size:15px;">REGISTER FOR CHICAGO</a>
       </p>
       <p style="margin:0;color:#ffb84d;font-size:13px;font-weight:bold;">Spots are first come, first served - a spot is only held once registration is complete.</p>`;
-  const dmen = `<p style="margin:0 0 14px;">One more thing: Three Stars are selected automatically from our live scoring, and defensemen do not always show up on the scoresheet the way goalies and forwards do. Any parent or coach can request a nomination for a deserving defenseman - just reply to this email with the player's name and the game.</p>`;
+  const dmen = `<p style="margin:0 0 14px;">One more thing: Three Stars are selected automatically from our live scoring, and defensemen do not always show up on the scoresheet the way goalies and forwards do. Any parent or coach can nominate a deserving defenseman on the site - hit <b>Request an Invite</b> on the Chicago page. It is free, and we read every single one.</p>`;
   const regBadge = ` <b style="color:#39ff14;">- already registered for Chicago!</b>`;
+  const starText = (n: number) => n === 1 ? '1 star' : `${n} stars`;
+  const teamIds: string[] = String(t.team_ids || '').split(/[^a-zA-Z0-9_-]+/).filter(Boolean);
+  // Full star list per team, rendered live from game_three_stars; '' when
+  // the map is missing or no team matched, so callers can fall back.
+  const teamListItems = (): string => {
+    if (!starMap) return '';
+    const items: string[] = [];
+    for (const id of teamIds.slice(0, 6)) {
+      const tm = starMap.get(id);
+      if (!tm || !tm.players.length) continue;
+      const ps = tm.players.map(p => {
+        const label = `${p.name} (${starText(p.stars)})`;
+        return isReg(p.name) ? `${label}${regBadge}` : label;
+      }).join('; ');
+      items.push(`<li><b>${tm.name}</b>: ${ps}</li>`);
+    }
+    if (teamIds.length > 6 && items.length) items.push(`<li>...and more - every Three Stars winner on your teams is in.</li>`);
+    return items.join('');
+  };
   if (t.audience === 'coach') {
-    const starList = String(t.star_list || '').split(' || ').filter(Boolean).map((seg: string) => {
+    const starList = teamListItems() || String(t.star_list || '').split(' || ').filter(Boolean).map((seg: string) => {
       const ci = seg.indexOf(': ');
       if (ci < 0) return `<li>${seg}</li>`;
       const players = seg.slice(ci + 2).split('; ').map((p: string) => {
@@ -2069,6 +2106,10 @@ const chicagoAnnounceEmail = (t: any, pct: number, registered?: Set<string>): { 
     const sl = String(t.star_list || '');
     const firstPlayer = sl.split(';')[0]?.replace(/\(.*\)/, '').trim() || 'Your player';
     const firstName = firstPlayer.split(' ')[0];
+    const teamList = teamListItems();
+    const teamBlock = teamList ? `
+      <p style="margin:0 0 6px;">Every Three Stars selection from the team so far:</p>
+      <ul style="margin:0 0 14px;padding-left:20px;">${teamList}</ul>` : '';
     if (isReg(firstPlayer)) {
       return {
         subject: `${firstName} is locked in for Lights Out CHICAGO`,
@@ -2076,6 +2117,7 @@ const chicagoAnnounceEmail = (t: any, pct: number, registered?: Set<string>): { 
       ${chip}
       <p style="margin:0 0 14px;">Hi${t.first_name ? ' ' + t.first_name : ''},</p>
       <p style="margin:0 0 14px;">The second Lights Out Invitational is official: <b style="color:#39ff14;">CHICAGO</b> - and ${firstPlayer} is <b style="color:#39ff14;">already registered</b>. The spot is locked in, and there is nothing more you need to do.</p>
+      ${teamBlock}
       ${facts}
       <p style="margin:0 0 14px;"><b>Know a teammate with a Three Stars selection?</b> Forward this email - spots are first come, first served and they are going fast.</p>
       ${dmen}
@@ -2088,18 +2130,21 @@ const chicagoAnnounceEmail = (t: any, pct: number, registered?: Set<string>): { 
       ${chip}
       <p style="margin:0 0 14px;">Hi${t.first_name ? ' ' + t.first_name : ''},</p>
       <p style="margin:0 0 14px;">The second Lights Out Invitational is official: <b style="color:#39ff14;">CHICAGO</b> - and <b>${sl}</b> this season, which means ${firstName} can register right now. The selection was earned on the ice, and it is the only way in.</p>
+      ${teamBlock}
       ${facts}
       ${dmen}
       ${cta}
       `, CHICAGO_LOGO),
     };
   }
+  const followerList = teamListItems();
   return {
     subject: 'Lights Out CHICAGO is open - Three Stars winners are in',
     html: emailShell(`
       ${chip}
       <p style="margin:0 0 14px;">Hi${t.first_name ? ' ' + t.first_name : ''},</p>
-      <p style="margin:0 0 14px;">The second Lights Out Invitational is official: <b style="color:#39ff14;">CHICAGO</b>. Registration is open right now, and a Three Stars selection at any UHT event gets a player in. You follow <b>${t.team_names || 'a UHT team'}</b> in the UHT app - if your player was announced as a star at any UHT game this season, they are in.</p>
+      <p style="margin:0 0 14px;">The second Lights Out Invitational is official: <b style="color:#39ff14;">CHICAGO</b>. Registration is open right now, and a Three Stars selection at any UHT event gets a player in. You follow <b>${t.team_names || 'a UHT team'}</b> in the UHT app${followerList ? ' - these players have earned their Lights Out invite so far:' : ' - if your player was announced as a star at any UHT game this season, they are in.'}</p>
+      ${followerList ? `<ul style="margin:0 0 14px;padding-left:20px;">${followerList}</ul>` : ''}
       ${facts}
       ${dmen}
       ${cta}
@@ -2139,14 +2184,19 @@ lightsOutRoutes.post('/admin/chicago-announce', authMiddleware, requireRole('adm
   const test = String(c.req.query('test') || body?.test || '').trim();
   const { pct } = await chicagoAnnounceStats(db);
   const registered = await chicagoRegisteredNames(db);
+  const starMap = await chicagoStarMap(db);
   if (test) {
-    const rows = (((await pending()) as any).results || []);
+    let rows = (((await pending()) as any).results || []);
+    if (!rows.length) {
+      // Queue is clear - preview off already-sent rows instead.
+      rows = ((await db.prepare(`SELECT * FROM lightsout_targets WHERE team_ids IS NOT NULL AND team_ids != '' ORDER BY id DESC LIMIT 400`).all()) as any).results || [];
+    }
     if (!rows.length) return c.json({ success: false, error: 'No rows to sample' }, 404);
     const samples: string[] = [];
     for (const aud of ['coach', 'parent', 'follower']) {
       const row = rows.find((r: any) => r.audience === aud);
       if (!row) continue;
-      const m = chicagoAnnounceEmail(row, pct, registered);
+      const m = chicagoAnnounceEmail(row, pct, registered, starMap);
       await sendEmail(c.env, test, `[TEST ${aud.toUpperCase()}] ${m.subject}`, m.html);
       samples.push(`${aud}: ${row.email}`);
       await new Promise(res => setTimeout(res, 650));
@@ -2177,7 +2227,7 @@ lightsOutRoutes.post('/admin/chicago-announce', authMiddleware, requireRole('adm
   for (let i = 0; i < live.length; i += 100) {
     const chunk = live.slice(i, i + 100);
     const payload = chunk.map((t: any) => {
-      const m = chicagoAnnounceEmail(t, pct, registered);
+      const m = chicagoAnnounceEmail(t, pct, registered, starMap);
       return { from: FROM, to: [t.email], reply_to: 'johnny@ultimatetournaments.com', subject: m.subject, html: m.html };
     });
     const resp = await fetch('https://api.resend.com/emails/batch', {
