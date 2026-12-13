@@ -434,6 +434,10 @@ function PendingRegistrations() {
   );
 }
 
+// Revenue split card kill switch - John asked to hide it 12/12/26 without
+// deleting anything; set true to bring it back
+const SHOW_REVENUE_SPLIT = false;
+
 export function AdminDash() {
   const [stats, setStats] = useState<any>(null);
   const [events, setEvents] = useState<any[]>([]);
@@ -560,8 +564,11 @@ export function AdminDash() {
         </div>
       </div>
 
-      {/* Completed vs Upcoming revenue (collected + still owed), plus Lights Out */}
-      {stats?.completedRevenueCents != null && (() => {
+      {/* Completed vs Upcoming revenue (collected + still owed), plus Lights Out.
+          HIDDEN per John 12/12/26 (reason TBD, expected back the following week):
+          flip SHOW_REVENUE_SPLIT to true to restore - the card, its data loads,
+          and the API fields are all still live underneath. */}
+      {SHOW_REVENUE_SPLIT && stats?.completedRevenueCents != null && (() => {
         const doneOwed = stats?.completedOwedCents || 0;
         const aheadOwed = stats?.upcomingOwedCents || 0;
         const done = (stats?.completedRevenueCents || 0) + doneOwed;
