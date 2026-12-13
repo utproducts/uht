@@ -2003,6 +2003,151 @@ lightsOutRoutes.post('/admin/chicago-waitlist-lastcall', authMiddleware, require
   return c.json({ success: true, data: { sent, remaining: left, unsubscribed } });
 });
 
+// Chicago announcement to every Three Stars winner family NOT already in
+// the Chicago funnel: audience = the lightsout_targets marketing table
+// from the November STL announcement (coach / parent / follower variants,
+// same personalization fields), minus anyone with a waitlist row (they had
+// the 7-day head start series) or any Chicago registration row (they
+// already know). Stamped per row in lightsout_targets.chicago_sent_at.
+// Sends through the Resend batch API - 100 per call - so the ~2k list
+// clears in a handful of invocations instead of one email at a time.
+const chicagoAnnounceStats = async (db: any) => {
+  const s = (await db.prepare(`
+    SELECT COUNT(*) AS paid FROM lights_out_registrations
+    WHERE COALESCE(location,'stl') = 'chicago' AND COALESCE(amount_paid_cents,0) > 0 AND status != 'refunded'
+  `).first()) as any;
+  // 33 families have committed by email but not registered (Chad, 12/11).
+  // Floor to the nearest 5 so the percentage is always an undercount and
+  // the "sold or spoken for" claim stays truthful as sales move.
+  const pct = Math.floor((((s?.paid || 0) + 33) / 200) * 100 / 5) * 5;
+  return { pct };
+};
+const chicagoAnnounceEmail = (t: any, pct: number): { subject: string; html: string } => {
+  const chip = `<p style="margin:0 0 14px;text-align:center;"><span style="display:inline-block;background:#04091a;border:1px solid rgba(57,255,20,.6);border-radius:10px;padding:12px 26px;font-size:17px;font-weight:bold;letter-spacing:2px;color:#39ff14;">LIGHTS OUT - CHICAGO</span></p>`;
+  const facts = `
+      <p style="margin:0 0 14px;"><b style="color:#39ff14;">June 4-6, 2027 in Rosemont (Chicago), IL.</b> The arena goes dark, the ice glows, and players are placed on teams built and balanced by age and position - no team entry needed. $550 per player, or a $200 non-refundable deposit holds the spot - every piece of custom Chicago-edition swag included: glow home and away jerseys theirs to keep, a collector stick, a glow puck and more.</p>
+      <p style="margin:0 0 14px;"><b style="color:#ffb84d;">St. Louis sold out in 7 days.</b> Chicago opened one week ago to the waitlist alone and is <b style="color:#39ff14;">already over ${pct}% sold or spoken for</b> between registrations on the site and families who have told us they are in.</p>`;
+  const cta = `
+      <p style="margin:0 0 16px;text-align:center;">
+        <a href="https://ultimatetournaments.com/lights-out/chicago/" style="display:inline-block;background:#39ff14;color:#04091a;text-decoration:none;font-weight:bold;padding:14px 36px;border-radius:10px;font-size:15px;">REGISTER FOR CHICAGO</a>
+      </p>
+      <p style="margin:0;color:#ffb84d;font-size:13px;font-weight:bold;">Spots are first come, first served - a spot is only held once registration is complete.</p>`;
+  if (t.audience === 'coach') {
+    const starList = String(t.star_list || '').split(' || ').filter(Boolean).map((seg: string) => `<li>${seg}</li>`).join('');
+    return {
+      subject: 'Your players can claim a Lights Out CHICAGO spot - nearly sold out already',
+      html: emailShell(`
+      ${chip}
+      <p style="margin:0 0 14px;">Hi Coach,</p>
+      <p style="margin:0 0 14px;">The second Lights Out Invitational is official: <b style="color:#39ff14;">CHICAGO</b>. Registration is open right now, and a Three Stars selection at any UHT event gets a player in. These players from your team earned it:</p>
+      <ul style="margin:0 0 14px;padding-left:20px;">${starList}</ul>
+      ${facts}
+      <p style="margin:0 0 14px;"><b>Make sure those families know</b> - forward this email or share the link with them. The spots will not wait.</p>
+      ${cta}
+      `, CHICAGO_LOGO),
+    };
+  }
+  if (t.audience === 'parent') {
+    const sl = String(t.star_list || '');
+    const firstPlayer = sl.split(';')[0]?.replace(/\(.*\)/, '').trim() || 'Your player';
+    const firstName = firstPlayer.split(' ')[0];
+    return {
+      subject: `${firstName} can claim a Lights Out CHICAGO spot - nearly sold out already`,
+      html: emailShell(`
+      ${chip}
+      <p style="margin:0 0 14px;">Hi${t.first_name ? ' ' + t.first_name : ''},</p>
+      <p style="margin:0 0 14px;">The second Lights Out Invitational is official: <b style="color:#39ff14;">CHICAGO</b> - and <b>${sl}</b> this season, which means ${firstName} can register right now. The selection was earned on the ice, and it is the only way in.</p>
+      ${facts}
+      ${cta}
+      `, CHICAGO_LOGO),
+    };
+  }
+  return {
+    subject: 'Lights Out CHICAGO is open - Three Stars winners are in',
+    html: emailShell(`
+      ${chip}
+      <p style="margin:0 0 14px;">Hi${t.first_name ? ' ' + t.first_name : ''},</p>
+      <p style="margin:0 0 14px;">The second Lights Out Invitational is official: <b style="color:#39ff14;">CHICAGO</b>. Registration is open right now, and a Three Stars selection at any UHT event gets a player in. You follow <b>${t.team_names || 'a UHT team'}</b> in the UHT app - if your player was announced as a star at any UHT game this season, they are in.</p>
+      ${facts}
+      ${cta}
+      `, CHICAGO_LOGO),
+  };
+};
+lightsOutRoutes.post('/admin/chicago-announce', authMiddleware, requireRole('admin', 'director'), async (c) => {
+  const db = c.env.DB;
+  try { await db.prepare('ALTER TABLE lightsout_targets ADD COLUMN chicago_sent_at TEXT').run(); } catch {}
+  const pending = () => db.prepare(`
+    SELECT * FROM lightsout_targets t
+    WHERE t.email IS NOT NULL AND t.email != '' AND t.chicago_sent_at IS NULL
+      AND LOWER(TRIM(t.email)) NOT IN (
+        SELECT LOWER(TRIM(email)) FROM lights_out_registrations
+        WHERE email IS NOT NULL AND email != ''
+          AND (status IN ('waitlist','goalie_waitlist') OR COALESCE(location,'stl') = 'chicago')
+      )
+    ORDER BY CASE t.audience WHEN 'coach' THEN 0 WHEN 'parent' THEN 1 ELSE 2 END, t.id
+  `).all();
+
+  const body = await c.req.json().catch(() => ({} as any));
+  const test = String(c.req.query('test') || body?.test || '').trim();
+  const { pct } = await chicagoAnnounceStats(db);
+  if (test) {
+    const rows = (((await pending()) as any).results || []);
+    if (!rows.length) return c.json({ success: false, error: 'No rows to sample' }, 404);
+    const samples: string[] = [];
+    for (const aud of ['coach', 'parent', 'follower']) {
+      const row = rows.find((r: any) => r.audience === aud);
+      if (!row) continue;
+      const m = chicagoAnnounceEmail(row, pct);
+      await sendEmail(c.env, test, `[TEST ${aud.toUpperCase()}] ${m.subject}`, m.html);
+      samples.push(`${aud}: ${row.email}`);
+      await new Promise(res => setTimeout(res, 650));
+    }
+    return c.json({ success: true, data: { test, samples, pct } });
+  }
+  if (c.req.query('dry') || body?.dry) {
+    const rows = (((await pending()) as any).results || []);
+    const by: Record<string, number> = {};
+    for (const r of rows as any[]) by[r.audience] = (by[r.audience] || 0) + 1;
+    return c.json({ success: true, data: { remaining: rows.length, by, pct } });
+  }
+
+  const batch = Math.min(parseInt(c.req.query('batch') || '300', 10) || 300, 300);
+  const rows = (((await pending()) as any).results || []).slice(0, batch);
+  const supp = await unsubscribedSet(db, rows.map((r: any) => r.email));
+  let sent = 0;
+  let unsubscribed = 0;
+  const live: any[] = [];
+  for (const r of rows as any[]) {
+    if (supp.has(String(r.email || '').trim().toLowerCase())) {
+      await db.prepare(`UPDATE lightsout_targets SET chicago_sent_at = 'skipped-unsubscribed' WHERE id = ?`).bind(r.id).run();
+      unsubscribed++;
+    } else {
+      live.push(r);
+    }
+  }
+  for (let i = 0; i < live.length; i += 100) {
+    const chunk = live.slice(i, i + 100);
+    const payload = chunk.map((t: any) => {
+      const m = chicagoAnnounceEmail(t, pct);
+      return { from: FROM, to: [t.email], reply_to: 'johnny@ultimatetournaments.com', subject: m.subject, html: m.html };
+    });
+    const resp = await fetch('https://api.resend.com/emails/batch', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${(c.env as any).RESEND_API}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!resp.ok) {
+      console.error('Chicago announce batch failed:', resp.status, await resp.text().catch(() => ''));
+      return c.json({ success: false, error: `Resend batch failed after ${sent} sends this call`, sent }, 502);
+    }
+    const ids = chunk.map((t: any) => t.id);
+    await db.prepare(`UPDATE lightsout_targets SET chicago_sent_at = datetime('now') WHERE id IN (${ids.map(() => '?').join(',')})`).bind(...ids).run();
+    sent += chunk.length;
+  }
+  const left = (((await pending()) as any).results || []).length;
+  return c.json({ success: true, data: { sent, unsubscribed, remaining: left, pct } });
+});
+
 // Admin: corrected-graphic apology to Chicago families whose confirmation
 // email carried the St. Louis share graphic (share route was not
 // city-aware until 12/6). Idempotent per row; ?v=chi on the image URL
