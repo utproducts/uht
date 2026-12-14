@@ -70,6 +70,9 @@ export default function LightsOutAdminPage() {
   // Clicking a division card narrows the whole table to that age group -
   // the first step toward building teams per division
   const [divFilter, setDivFilter] = useState<string | null>(null);
+  // Position filter pills (Johnny 12/13): find the goalies/defense fast when
+  // searching players on the Registrations tab, both cities
+  const [posFilter, setPosFilter] = useState<'F' | 'D' | 'G' | null>(null);
   const [q, setQ] = useState('');
   const deferredQ = useDeferredValue(q);
   const [tab, setTab] = useState<'registrations' | 'waitlist' | 'teams' | 'swag' | 'jerseys' | 'schedule'>('registrations');
@@ -464,8 +467,11 @@ export default function LightsOutAdminPage() {
   // Deferred: typing in the search box repaints the box instantly and lets
   // the ~150-row table re-filter a beat later, instead of blocking each key
   const needle = deferredQ.trim().toLowerCase();
+  const posCounts = { F: 0, D: 0, G: 0 } as Record<string, number>;
+  for (const r of regRows) { const p = posOf(r.position); if (p in posCounts) posCounts[p]++; }
   const visible = regRows.filter(r => {
     if (divFilter && (r.age_level || divisionOf(r.birth_year)) !== divFilter) return false;
+    if (posFilter && posOf(r.position) !== posFilter) return false;
     if (needle && !`${r.player_name || ''} ${r.parent_name || ''} ${r.email || ''} ${r.team_name || ''} ${r.invite_code || ''}`.toLowerCase().includes(needle)) return false;
     if (filter === 'all') return true;
     if (filter === 'requests') return r.status === 'invite_requested';
@@ -519,7 +525,7 @@ export default function LightsOutAdminPage() {
         <div className="flex flex-col items-end gap-2 self-start">
           <div className="flex rounded-xl border border-[#e8e8ed] overflow-hidden text-sm font-bold">
             {([['stl', 'St. Louis'], ['chicago', 'Chicago']] as const).map(([k, label]) => (
-              <button key={k} onClick={() => { setLoc(k); setDivFilter(null); setFilter('all'); setShowAll(false); }}
+              <button key={k} onClick={() => { setLoc(k); setDivFilter(null); setPosFilter(null); setFilter('all'); setShowAll(false); }}
                 className={`px-5 py-2.5 transition ${loc === k ? 'bg-[#003e79] text-white' : 'bg-white text-[#003e79] hover:bg-[#f0f7ff]'}`}>
                 {label}
               </button>
@@ -859,6 +865,13 @@ export default function LightsOutAdminPage() {
             {fk === 'all' ? 'All' : fk === 'code_sent' ? 'Code Sent' : fk === 'pending' ? 'Needs Approval' : fk[0].toUpperCase() + fk.slice(1)} ({counts[fk] || 0})
           </button>
         ))}
+        <span className="w-px h-5 bg-[#e0e0e5] mx-1 hidden sm:block" />
+        {([['F', 'Forwards'], ['D', 'Defense'], ['G', 'Goalies']] as const).map(([pk, label]) => (
+          <button key={pk} onClick={() => { setPosFilter(posFilter === pk ? null : pk); setShowAll(false); }}
+            className={`px-4 py-1.5 rounded-full text-sm font-semibold border transition ${posFilter === pk ? 'bg-[#0a6ebd] text-white border-[#0a6ebd]' : 'bg-white text-[#3d3d3d] border-[#e8e8ed] hover:border-[#0a6ebd]/40'}`}>
+            {label} ({posCounts[pk] || 0})
+          </button>
+        ))}
       </div>
 
       {/* Team-building scoreboard: with a division selected, show each
@@ -925,6 +938,7 @@ export default function LightsOutAdminPage() {
               <tr className="border-b border-[#e8e8ed] bg-[#f8f8fa] text-left">
                 <th className="px-4 py-2.5 text-[11px] font-bold text-[#86868b] uppercase">Player</th>
                 <th className="px-2 py-2.5 text-[11px] font-bold text-[#86868b] uppercase hidden sm:table-cell">Year</th>
+                <th className="px-2 py-2.5 text-[11px] font-bold text-[#86868b] uppercase hidden sm:table-cell">Division</th>
                 <th className="px-2 py-2.5 text-[11px] font-bold text-[#86868b] uppercase text-center">Paid</th>
                 <th className="px-2 py-2.5 text-[11px] font-bold text-[#86868b] uppercase text-center">In</th>
                 <th className="px-2 py-2.5 text-[11px] font-bold text-[#86868b] uppercase text-center">Star</th>
@@ -953,6 +967,10 @@ export default function LightsOutAdminPage() {
                     )}
                   </td>
                   <td className="px-2 py-2.5 text-[#6e6e73] hidden sm:table-cell">{String(r.birth_year || '').trim() || '-'}</td>
+                  <td className="px-2 py-2.5 text-[#6e6e73] hidden sm:table-cell whitespace-nowrap">
+                    {(r.age_level || divisionOf(r.birth_year)) === 'Unknown' ? '-' : (r.age_level || divisionOf(r.birth_year))}
+                    {posOf(r.position) !== '?' && <span className="text-[#86868b]"> · {posOf(r.position)}</span>}
+                  </td>
                   <td className="px-2 py-2.5 text-center">
                     {st === 'refunded' ? <Ic.X title={`Refunded $${(paid / 100).toLocaleString()}`} />
                       : paid >= 55000 ? <Ic.Check title="Paid in full" />
