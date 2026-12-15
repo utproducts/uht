@@ -146,6 +146,38 @@ const goalieCapFor = (birthYear?: string | null, position?: string | null) => {
   return GOALIE_CAPS.find(g => y >= g.min && y <= g.max) || null;
 };
 
+// Skater caps per division, CHICAGO only (Johnny via Chad, 12/15/26):
+// 36 forwards and 24 defensemen per division - four teams of 9F + 6D.
+// Midget stays uncapped, same as goalies. The gate works exactly like the
+// goalie caps: paid rows (pending/approved) hold the spots, so a refund or
+// denial reopens checkout automatically, and families at a full position
+// join the same free waitlist (status goalie_waitlist, real position kept).
+// Staff-issued invite codes always pass - exceptions stay a staff call.
+const SKATER_CAPS: Record<'F' | 'D', { cap: number; word: string }> = {
+  F: { cap: 36, word: 'forward' },
+  D: { cap: 24, word: 'defenseman' },
+};
+const skaterCapFor = (locKey: LocKey, birthYear?: string | null, position?: string | null) => {
+  if (locKey !== 'chicago') return null;
+  const p = String(position || '').trim().toUpperCase();
+  const pos = p.startsWith('F') ? ('F' as const) : p.startsWith('D') ? ('D' as const) : null;
+  if (!pos) return null;
+  const y = parseInt(String(birthYear || '').trim(), 10);
+  if (!y || isNaN(y)) return null;
+  const d = GOALIE_CAPS.find(g => y >= g.min && y <= g.max); // same division table
+  if (!d) return null;
+  return { div: d.div, min: d.min, max: d.max, pos, cap: SKATER_CAPS[pos].cap, word: SKATER_CAPS[pos].word };
+};
+const skaterSpotsHeld = async (db: D1Database, locKey: LocKey, scap: { min: number; max: number; pos: string }) => {
+  const held = await db.prepare(`
+    SELECT COUNT(*) as n FROM lights_out_registrations
+    WHERE UPPER(position) LIKE ? AND status IN ('pending', 'approved')
+      AND COALESCE(location,'stl') = ?
+      AND CAST(birth_year AS INTEGER) BETWEEN ? AND ?
+  `).bind(`${scap.pos}%`, locKey, scap.min, scap.max).first<any>();
+  return (held?.n || 0) as number;
+};
+
 const registerSchema = z.object({
   playerName: z.string().min(2).max(80),
   jerseyNumber: z.string().max(10).optional(),
@@ -226,28 +258,36 @@ lightsOutRoutes.post('/goalie-waitlist', zValidator('json', inviteRequestSchema)
   ).bind(loc.key, b.playerName.trim(), b.email.trim()).first<any>();
   if (dup) return c.json({ success: true, data: { id: dup.id, already: true } });
 
+  // Position caps share this waitlist (12/15/26): Chicago forwards and
+  // defensemen at a full position land here too, real position kept so
+  // staff sees who plays what when a spot opens.
+  const posRaw = String(b.position || 'Goalie').trim() || 'Goalie';
+  const pk = posRaw.toUpperCase()[0];
+  const posWord = pk === 'F' ? 'forward' : pk === 'D' ? 'defense' : 'goalie';
+  const posName = pk === 'F' ? 'Forward' : pk === 'D' ? 'Defense' : 'Goalie';
   const id = crypto.randomUUID().replace(/-/g, '');
   await db.prepare(`
     INSERT INTO lights_out_registrations (id, player_name, team_name, star_event_id, birth_year, position, parent_name, email, phone, status, star_verified, notes, location)
-    VALUES (?, ?, ?, 'goalie-waitlist', ?, 'Goalie', ?, ?, ?, 'goalie_waitlist', 0, 'Goalie waitlist - division goalie spots at cap', ?)
-  `).bind(id, b.playerName.trim(), b.teamName.trim(), b.birthYear || null,
-    b.parentName.trim(), b.email.trim().toLowerCase(), b.phone || null, loc.key).run();
+    VALUES (?, ?, ?, 'goalie-waitlist', ?, ?, ?, ?, ?, 'goalie_waitlist', 0, ?, ?)
+  `).bind(id, b.playerName.trim(), b.teamName.trim(), b.birthYear || null, posName,
+    b.parentName.trim(), b.email.trim().toLowerCase(), b.phone || null,
+    `${posName} waitlist - division ${posWord} spots at cap`, loc.key).run();
 
   const first = b.playerName.trim().split(' ')[0];
-  await sendEmail(c.env, b.email.trim(), `${b.playerName.trim()} is on the Lights Out goalie waitlist`,
+  await sendEmail(c.env, b.email.trim(), `${b.playerName.trim()} is on the Lights Out ${posWord} waitlist`,
     emailShell(`
-      <h2 style="margin:0 0 14px;color:#39ff14;font-size:19px;">You are on the goalie waitlist</h2>
+      <h2 style="margin:0 0 14px;color:#39ff14;font-size:19px;">You are on the ${posWord} waitlist</h2>
       <p style="margin:0 0 14px;">Hi ${b.parentName.trim()},</p>
-      <p style="margin:0 0 14px;">Goalie spots for ${first}'s age group are completely full - that is how fast this event is moving. <b style="color:#7fd8ff;">${b.playerName.trim()}</b> is officially on the goalie waitlist for the Lights Out Invitational, ${loc.whenWhere}.</p>
-      <p style="margin:0 0 14px;">No payment was taken and there is nothing else you need to do. The moment a goalie spot opens, we email you a single-use invite code - codes go out in waitlist order, and the spot is claimed when payment is made.</p>
-      <p style="margin:0;">Keep ${first} in the crease. We hope to see those pads under the glow.</p>
+      <p style="margin:0 0 14px;">${posName} spots for ${first}'s age group are completely full - that is how fast this event is moving. <b style="color:#7fd8ff;">${b.playerName.trim()}</b> is officially on the ${posWord} waitlist for the Lights Out Invitational, ${loc.whenWhere}.</p>
+      <p style="margin:0 0 14px;">No payment was taken and there is nothing else you need to do. The moment a ${posWord} spot opens, we email you a single-use invite code - codes go out in waitlist order, and the spot is claimed when payment is made.</p>
+      <p style="margin:0;">${pk === 'G' ? `Keep ${first} in the crease. We hope to see those pads under the glow.` : `Keep ${first} skating. We hope to see them under the glow.`}</p>
     `, logoFor(loc)));
-  await sendEmail(c.env, 'johnny@ultimatetournaments.com', `Lights Out ${loc.key === 'chicago' ? 'CHICAGO ' : ''}GOALIE WAITLIST: ${b.playerName.trim()} (${b.teamName.trim()})`,
+  await sendEmail(c.env, 'johnny@ultimatetournaments.com', `Lights Out ${loc.key === 'chicago' ? 'CHICAGO ' : ''}${posWord.toUpperCase()} WAITLIST: ${b.playerName.trim()} (${b.teamName.trim()})`,
     emailShell(`
-      <p style="margin:0 0 6px;">Player: <b>${b.playerName.trim()}</b> (${b.birthYear || 'birth year n/a'}, Goalie)</p>
+      <p style="margin:0 0 6px;">Player: <b>${b.playerName.trim()}</b> (${b.birthYear || 'birth year n/a'}, ${posName})</p>
       <p style="margin:0 0 6px;">Team: ${b.teamName.trim()}</p>
       <p style="margin:0 0 6px;">Parent: ${b.parentName.trim()} - ${b.email.trim()} ${b.phone ? '- ' + b.phone : ''}</p>
-      <p style="margin:10px 0 0;color:#7fd8ff;">Division goalie spots are at cap. When one opens, use Spot Opened + Send Code on the admin Lights Out page (Goalie Waitlist filter).</p>
+      <p style="margin:10px 0 0;color:#7fd8ff;">Division ${posWord} spots are at cap. When one opens, use Spot Opened + Send Code on the admin Lights Out page (waitlist filter).</p>
     `, logoFor(loc)));
   return c.json({ success: true, data: { id } });
 });
@@ -369,6 +409,15 @@ lightsOutRoutes.post('/register', zValidator('json', registerSchema), async (c) 
         }, 409);
       }
     }
+    const scapPriv = skaterCapFor(loc.key, b.birthYear, b.position);
+    if (scapPriv && (await skaterSpotsHeld(db, loc.key, scapPriv)) >= scapPriv.cap) {
+      return c.json({
+        success: false,
+        goalieWaitlist: true, // older cached pages key on this flag for the waitlist offer
+        skaterWaitlist: true,
+        error: `${scapPriv.div} ${scapPriv.word} spots are sold out even on the private list - reply to the email that sent you this link and we will sort it out.`,
+      }, 409);
+    }
     const dup = await db.prepare(
       `SELECT id, status FROM lights_out_registrations WHERE LOWER(player_name) = LOWER(?) AND LOWER(email) = LOWER(?) AND COALESCE(location,'stl') = ? AND status != 'denied'`
     ).bind(b.playerName.trim(), b.email.trim(), loc.key).first<any>();
@@ -401,6 +450,15 @@ lightsOutRoutes.post('/register', zValidator('json', registerSchema), async (c) 
           error: `${gcap.div} goalie spots are sold out. Join the free goalie waitlist and we will email you an invite code the moment a spot opens.`,
         }, 409);
       }
+    }
+    const scap = skaterCapFor(loc.key, b.birthYear, b.position);
+    if (scap && (await skaterSpotsHeld(db, loc.key, scap)) >= scap.cap) {
+      return c.json({
+        success: false,
+        goalieWaitlist: true, // older cached pages key on this flag for the waitlist offer
+        skaterWaitlist: true,
+        error: `${scap.div} ${scap.word} spots are sold out. Join the free waitlist and we will email you an invite code the moment a spot opens.`,
+      }, 409);
     }
     const ev = await db.prepare('SELECT id, name FROM events WHERE id = ?').bind(b.starEventId).first<any>();
     if (!ev) return c.json({ success: false, error: 'Unknown event' }, 400);

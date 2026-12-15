@@ -211,6 +211,11 @@ function RegisterModal({ onClose, onRequestInstead, initialCode }: { onClose: ()
     if (k === 'position' || k === 'birthYear') setWaitOffer(false);
   };
   const inputCls = 'w-full rounded-xl px-4 py-2.5 text-sm text-white bg-[#0a1228] border border-[#1d3a56] focus:border-[#a855f7] focus:outline-none placeholder:text-white/30';
+  // Waitlist copy follows the position that hit its cap - goalies, and now
+  // forwards (36/division) and defense (24/division) in Chicago
+  const pk0 = (f.position || 'Goalie').trim().toUpperCase()[0];
+  const posWord = pk0 === 'F' ? 'forward' : pk0 === 'D' ? 'defense' : 'goalie';
+  const posCap = posWord[0].toUpperCase() + posWord.slice(1);
 
   const submit = async () => {
     setError('');
@@ -239,7 +244,7 @@ function RegisterModal({ onClose, onRequestInstead, initialCode }: { onClose: ()
         window.location.href = j.data.checkoutUrl; // off to Stripe - $550 per player
         return;
       }
-      if (j.goalieWaitlist) {
+      if (j.goalieWaitlist || j.skaterWaitlist) {
         setWaitOffer(true);
         setBusy(false);
         return;
@@ -264,7 +269,7 @@ function RegisterModal({ onClose, onRequestInstead, initialCode }: { onClose: ()
         body: JSON.stringify({
           location: LOCATION,
           playerName: f.playerName.trim(), teamName: f.teamName.trim(), birthYear: f.birthYear.trim() || undefined,
-          position: 'Goalie', parentName: f.parentName.trim(), email: f.email.trim(), phone: f.phone || undefined,
+          position: f.position || 'Goalie', parentName: f.parentName.trim(), email: f.email.trim(), phone: f.phone || undefined,
         }),
       });
       const j = await res.json();
@@ -290,9 +295,9 @@ function RegisterModal({ onClose, onRequestInstead, initialCode }: { onClose: ()
         </button>
         {waitDone ? (
           <div className="text-center py-6">
-            <p className="text-[12px] font-black tracking-[0.35em] text-[#ffb84d] mb-4">ON THE GOALIE WAITLIST</p>
-            <p className="text-white text-xl font-black mb-3">{f.playerName.split(' ')[0] || 'Your goalie'} is on the list.</p>
-            <p className="text-white/70 text-sm leading-relaxed mb-6">Goalie spots for this age group are sold out. No payment was taken - the moment a spot opens, we email you a single-use invite code, in waitlist order. A confirmation is on its way to your inbox.</p>
+            <p className="text-[12px] font-black tracking-[0.35em] text-[#ffb84d] mb-4">ON THE {posWord.toUpperCase()} WAITLIST</p>
+            <p className="text-white text-xl font-black mb-3">{f.playerName.split(' ')[0] || 'Your player'} is on the list.</p>
+            <p className="text-white/70 text-sm leading-relaxed mb-6">{posCap} spots for this age group are sold out. No payment was taken - the moment a spot opens, we email you a single-use invite code, in waitlist order. A confirmation is on its way to your inbox.</p>
             <button onClick={onClose} className="px-7 py-3 rounded-full text-sm font-black text-[#04091a]" style={{ background: 'linear-gradient(90deg,#ffb84d,#ff8a3d)' }}>DONE</button>
           </div>
         ) : (
@@ -362,14 +367,14 @@ function RegisterModal({ onClose, onRequestInstead, initialCode }: { onClose: ()
               {waitOffer ? (
                 <>
                   <div className="rounded-2xl px-4 py-4" style={{ background: 'rgba(255,184,77,.08)', border: '1px solid rgba(255,184,77,.55)' }}>
-                    <p className={`${rajdhani.className} text-[#ffb84d] text-sm font-bold tracking-[0.12em] mb-1`}>GOALIE SPOTS ARE SOLD OUT FOR THIS AGE GROUP</p>
-                    <p className="text-white/65 text-[12px] leading-snug">That is how fast this event is moving. Join the free goalie waitlist - no payment - and the moment a spot opens, we email you a single-use invite code. Codes go out in waitlist order.</p>
+                    <p className={`${rajdhani.className} text-[#ffb84d] text-sm font-bold tracking-[0.12em] mb-1`}>{posWord.toUpperCase()} SPOTS ARE SOLD OUT FOR THIS AGE GROUP</p>
+                    <p className="text-white/65 text-[12px] leading-snug">That is how fast this event is moving. Join the free {posWord} waitlist - no payment - and the moment a spot opens, we email you a single-use invite code. Codes go out in waitlist order.</p>
                   </div>
                   {error && <p className="text-[#ff6b6b] text-xs font-semibold">{error}</p>}
                   <button onClick={joinWaitlist} disabled={busy}
                     className="w-full py-3.5 rounded-full text-sm font-black text-[#04091a] shadow-[0_0_30px_rgba(255,184,77,.3)] hover:brightness-110 transition disabled:opacity-60"
                     style={{ background: 'linear-gradient(90deg,#ffb84d,#ff8a3d)' }}>
-                    {busy ? 'JOINING…' : 'JOIN THE GOALIE WAITLIST - FREE'}
+                    {busy ? 'JOINING…' : `JOIN THE ${posWord.toUpperCase()} WAITLIST - FREE`}
                   </button>
                   <p className="text-white/40 text-[11px] text-center">No charge to join the waitlist. Your confirmation email arrives right away.</p>
                 </>

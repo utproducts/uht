@@ -500,7 +500,12 @@ export default function LightsOutAdminPage() {
     const paid = r.amount_paid_cents || 0;
     if (st === 'invite_requested') return { label: 'NEEDS REVIEW', cls: 'bg-amber-50 text-amber-700 border-amber-200' };
     if (st === 'invite_approved') return { label: 'CODE SENT - NOT REGISTERED YET', cls: 'bg-[#f0f7ff] text-[#0077b0] border-[#bfe0f5]' };
-    if (st === 'goalie_waitlist') return { label: 'GOALIE WAITLIST', cls: 'bg-orange-50 text-orange-700 border-orange-200' };
+    if (st === 'goalie_waitlist') {
+      // Chicago position caps (12/15): forwards and defense share this
+      // waitlist status with their real position on the row
+      const pw = posOf(r.position) === 'F' ? 'FORWARD' : posOf(r.position) === 'D' ? 'DEFENSE' : 'GOALIE';
+      return { label: `${pw} WAITLIST - POSITION AT CAP`, cls: 'bg-orange-50 text-orange-700 border-orange-200' };
+    }
     if (st === 'waitlist') return { label: `SOLD-OUT WAITLIST${r.age_level ? ' - ' + String(r.age_level).toUpperCase() : ''}`, cls: 'bg-orange-50 text-orange-700 border-orange-200' };
     if (st === 'refunded') return { label: `REFUNDED - $${((paid) / 100).toLocaleString()} RETURNED`, cls: 'bg-gray-100 text-gray-600 border-gray-300' };
     if (st === 'invite_denied' || st === 'denied') return { label: 'DENIED', cls: 'bg-red-50 text-red-600 border-red-200' };
@@ -648,6 +653,11 @@ export default function LightsOutAdminPage() {
                     const g = a.pos['G'] || 0;
                     const cap = GOALIE_CAPS[d];
                     const goalieFull = !!cap && g >= cap;
+                    // Chicago skater caps (Johnny 12/15): 36 F / 24 D per
+                    // division, Midget uncapped - same divisions as goalies
+                    const fCap = loc === 'chicago' && cap ? 36 : 0;
+                    const dCap = loc === 'chicago' && cap ? 24 : 0;
+                    const nF = a.pos['F'] || 0, nD = a.pos['D'] || 0;
                     return (
                       <div key={d} onClick={() => setDivFilter(divFilter === d ? null : d)}
                         className={`rounded-2xl px-4 py-3 shadow-sm cursor-pointer transition select-none border ${divFilter === d
@@ -663,11 +673,11 @@ export default function LightsOutAdminPage() {
                         <div className="flex gap-3 mt-1.5">
                           <div>
                             <p className="text-[9px] font-bold text-[#a1a1a6] uppercase tracking-wide">Fwd</p>
-                            <p className="text-sm font-bold text-[#1d1d1f] leading-tight">{a.pos['F'] || 0}</p>
+                            <p className={`text-sm font-bold leading-tight ${fCap && nF >= fCap ? 'text-orange-600' : 'text-[#1d1d1f]'}`}>{nF}{fCap ? `/${fCap}` : ''}</p>
                           </div>
                           <div>
                             <p className="text-[9px] font-bold text-[#a1a1a6] uppercase tracking-wide">Def</p>
-                            <p className="text-sm font-bold text-[#1d1d1f] leading-tight">{a.pos['D'] || 0}</p>
+                            <p className={`text-sm font-bold leading-tight ${dCap && nD >= dCap ? 'text-orange-600' : 'text-[#1d1d1f]'}`}>{nD}{dCap ? `/${dCap}` : ''}</p>
                           </div>
                           <div>
                             <p className="text-[9px] font-bold text-[#a1a1a6] uppercase tracking-wide">Goalie</p>
@@ -686,7 +696,7 @@ export default function LightsOutAdminPage() {
                             )}
                             {!goalieFull && a.wait > 0 && (
                               <span className="text-[9px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded-full bg-orange-50 text-orange-700 border border-orange-200">
-                                {a.wait} on goalie waitlist
+                                {a.wait} on waitlist
                               </span>
                             )}
                             {a.req > 0 && (
@@ -983,7 +993,7 @@ export default function LightsOutAdminPage() {
                       : st === 'pending' ? <Ic.Clock title="Paid - needs your approval" />
                       : st === 'invite_approved' ? <Ic.Mail title="Code sent - not registered yet" />
                       : st === 'invite_requested' ? <Ic.Clock title="Invite request - needs review" />
-                      : st === 'goalie_waitlist' ? <Ic.Clock title="Goalie waitlist - waiting for a spot to open" />
+                      : st === 'goalie_waitlist' ? <Ic.Clock title="Position waitlist - waiting for a spot to open" />
                       : st === 'waitlist' ? <Ic.Clock title="Sold-out waitlist - first in line for the second location" />
                       : (st === 'denied' || st === 'invite_denied') ? <Ic.X title="Denied" />
                       : st === 'refunded' ? <Ic.X title="Refunded - no longer in" />
