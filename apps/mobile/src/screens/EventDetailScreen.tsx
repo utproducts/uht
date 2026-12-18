@@ -209,6 +209,7 @@ interface EventInfo {
   banner_url?: string;
   city?: string;
   state?: string;
+  timezone?: string;
   start_date?: string;
   end_date?: string;
   description?: string;
@@ -570,6 +571,19 @@ export default function EventDetailScreen({
   // ==================
   // Date Helpers
   // ==================
+  // Game times are stored as the event's local wall clock, so the digits are
+  // already event-local on every device. The zone tag from Event Info makes
+  // that explicit for families viewing from another timezone.
+  const tzTag = (() => {
+    const tz = String(event?.timezone || '');
+    if (tz.startsWith('Eastern')) return 'ET';
+    if (tz.startsWith('Central')) return 'CT';
+    if (tz.startsWith('Mountain')) return 'MT';
+    if (tz.startsWith('Pacific')) return 'PT';
+    return '';
+  })();
+  const withTz = (t: string) => (t && t !== 'TBD' && tzTag ? `${t} ${tzTag}` : t);
+
   function formatDateRangeShort(startDate?: string, endDate?: string): string {
     if (!startDate) return 'Dates TBD';
     try {
@@ -600,7 +614,7 @@ export default function EventDetailScreen({
         parts.push(date);
       }
     }
-    if (time) parts.push(time);
+    if (time) parts.push(withTz(time));
     return parts.join(' at ');
   }
 
@@ -629,7 +643,7 @@ export default function EventDetailScreen({
   function formatScoreTime(startTime?: string): string {
     const d = parseGameDate(startTime);
     if (!d) return 'TBD';
-    return d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+    return withTz(d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }));
   }
 
   function formatScoreDate(startTime?: string): string {
@@ -650,7 +664,7 @@ export default function EventDetailScreen({
       const d = parseGameDate(item.start_time);
       if (d) {
         d.setMinutes(d.getMinutes() + minutes);
-        newTime = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+        newTime = withTz(d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }));
       }
     }
     return { minutes, delayed, newTime };
@@ -659,11 +673,9 @@ export default function EventDetailScreen({
   function getDateKey(startTime?: string): string {
     const d = parseGameDate(startTime);
     if (!d) return 'TBD';
-    try {
-      return d.toISOString().split('T')[0];
-    } catch {
-      return 'TBD';
-    }
+    // Local date parts, NOT toISOString: the UTC conversion pushed evening
+    // games (6 PM+ on US devices) into the next day's group.
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   }
 
   function getStatusLabel(status: string): string {
