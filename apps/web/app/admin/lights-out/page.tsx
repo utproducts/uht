@@ -38,6 +38,27 @@ const posOf = (p: any): string => {
   return '?';
 };
 
+// D1 stores timestamps in UTC ("YYYY-MM-DD HH:MM:SS", no zone marker), and
+// client-side stamps are ISO with Z. Everything displays in Central time,
+// labeled CT, regardless of the viewer's device zone.
+const toCtDate = (v: any): Date | null => {
+  const s = String(v || '').trim();
+  if (!s || s === 'skipped-unsubscribed') return null;
+  const iso = /[zZ]$|[+-]\d{2}:?\d{2}$/.test(s) ? s : s.replace(' ', 'T') + 'Z';
+  const d = new Date(iso);
+  return isNaN(d.getTime()) ? null : d;
+};
+const ctTime = (v: any): string => {
+  const d = toCtDate(v);
+  if (!d) return '';
+  return d.toLocaleString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + ' CT';
+};
+const ctDate = (v: any): string => {
+  const d = toCtDate(v);
+  if (!d) return '';
+  return d.toLocaleDateString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric' });
+};
+
 const STATUS_STYLES: Record<string, string> = {
   pending: 'bg-amber-50 text-amber-700 border-amber-200',
   pending_payment: 'bg-gray-50 text-gray-500 border-gray-200',
@@ -490,7 +511,7 @@ export default function LightsOutAdminPage() {
     if (r.status !== 'waitlist' && r.status !== 'goalie_waitlist') return null;
     const v = String(r.chicago_invite_sent_at || '');
     if (v === 'skipped-unsubscribed') return { label: 'CHICAGO SKIPPED - UNSUBSCRIBED', cls: 'bg-gray-50 text-gray-500 border-gray-200' };
-    if (v) return { label: `INVITED TO CHICAGO ${v.slice(0, 10)}`, cls: 'bg-[#f0f7ff] text-[#0a6ebd] border-[#bfe0f5]' };
+    if (v) return { label: `INVITED TO CHICAGO ${ctDate(v).toUpperCase()}`, cls: 'bg-[#f0f7ff] text-[#0a6ebd] border-[#bfe0f5]' };
     return { label: 'NOT INVITED TO CHICAGO', cls: 'bg-amber-50 text-amber-700 border-amber-200' };
   };
 
@@ -922,7 +943,7 @@ export default function LightsOutAdminPage() {
       {loaded && loadError && allRows.length > 0 && (
         <div className="mb-3 flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5">
           <p className="text-xs text-amber-800">
-            Could not refresh from the server - showing the saved copy{cachedAt ? ` from ${new Date(cachedAt).toLocaleString()}` : ''}.
+            Could not refresh from the server - showing the saved copy{cachedAt ? ` from ${ctTime(cachedAt)}` : ''}.
             {loadErrorDetail ? <span className="text-amber-600"> ({loadErrorDetail})</span> : null}
           </p>
           <button onClick={() => load()} className="shrink-0 px-4 py-1.5 rounded-lg bg-[#003e79] text-white text-xs font-semibold hover:bg-[#00325f]">Retry</button>
@@ -1159,7 +1180,7 @@ export default function LightsOutAdminPage() {
                           <p className="text-xs text-[#3d3d3d] italic">{String(r.notes).replace('Invite request: ', '').replace('Invite request (no star)', '')}</p>
                         )}
                         <p className="text-xs text-[#6e6e73]">{r.parent_name} · {r.email}{r.phone ? ` · ${r.phone}` : ''}</p>
-                        <p className="text-[11px] text-[#86868b]">Requested {String(r.created_at || '').slice(0, 16).replace('T', ' ')}</p>
+                        <p className="text-[11px] text-[#86868b]">Requested {ctTime(r.created_at) || '-'}{r.paid_at ? <> · paid {ctTime(r.paid_at)}</> : ''}</p>
                         {(!!r.paid_at || ['approved', 'pending'].includes(st)) && (
                           <a href={`https://uht.chad-157.workers.dev/api/lights-out/share/${r.id}.png`} target="_blank" rel="noreferrer"
                             className="inline-block text-xs text-[#0077b0] font-semibold underline underline-offset-2">
@@ -1332,16 +1353,16 @@ export default function LightsOutAdminPage() {
                             </span>
                             <span className="block text-[11px] text-[#86868b] mt-0.5">from {(r.location || 'stl') === 'chicago' ? 'Chicago' : 'St. Louis'}</span>
                           </td>
-                          <td className="px-4 py-3 text-[12px] text-[#6e6e73] whitespace-nowrap">{String(r.created_at || '').slice(0, 10) || '-'}</td>
+                          <td className="px-4 py-3 text-[12px] text-[#6e6e73] whitespace-nowrap">{ctDate(r.created_at) || '-'}</td>
                           <td className="px-4 py-3">
                             <div className="flex flex-col items-end gap-1.5 whitespace-nowrap">
                             <button onClick={() => inviteToStl(r, !!r.stl_invite_sent_at)} disabled={chicagoBusy === r.id || !r.email}
                               className={`px-3 py-1.5 rounded-lg text-[11px] font-bold border transition disabled:opacity-40 ${r.stl_invite_sent_at ? 'bg-white text-[#86868b] border-[#e8e8ed] hover:border-[#003e79]/40' : 'bg-[#003e79] text-white border-[#003e79] hover:brightness-110'}`}>
-                              {r.stl_invite_sent_at ? `Resend St. Louis (sent ${String(r.stl_invite_sent_at).slice(5, 10)})` : 'Invite to St. Louis'}
+                              {r.stl_invite_sent_at ? `Resend St. Louis (sent ${ctDate(r.stl_invite_sent_at)})` : 'Invite to St. Louis'}
                             </button>
                             <button onClick={() => inviteToChicago(r, !!(r.chicago_invite_sent_at && r.chicago_invite_sent_at !== 'skipped-unsubscribed'))} disabled={chicagoBusy === r.id || !r.email}
                               className={`px-3 py-1.5 rounded-lg text-[11px] font-bold border transition disabled:opacity-40 ${r.chicago_invite_sent_at && r.chicago_invite_sent_at !== 'skipped-unsubscribed' ? 'bg-white text-[#86868b] border-[#e8e8ed] hover:border-[#0077b0]/40' : 'bg-[#0077b0] text-white border-[#0077b0] hover:brightness-110'}`}>
-                              {r.chicago_invite_sent_at && r.chicago_invite_sent_at !== 'skipped-unsubscribed' ? `Resend Chicago (sent ${String(r.chicago_invite_sent_at).slice(5, 10)})` : 'Invite to Chicago'}
+                              {r.chicago_invite_sent_at && r.chicago_invite_sent_at !== 'skipped-unsubscribed' ? `Resend Chicago (sent ${ctDate(r.chicago_invite_sent_at)})` : 'Invite to Chicago'}
                             </button>
                             </div>
                           </td>
