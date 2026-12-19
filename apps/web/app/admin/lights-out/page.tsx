@@ -38,6 +38,16 @@ const posOf = (p: any): string => {
   return '?';
 };
 
+// Position caps, mirroring the API's registration gate: goalies per
+// division in both cities (Chad, Nov 2026), 36 F / 24 D per division in
+// Chicago only (Johnny, 12/15/26). Midget uncapped. Paid rows hold spots.
+const DIV_GOALIE_CAPS: Record<string, number> = { Mite: 6, Squirt: 8, 'Pee Wee': 8, Bantam: 6 };
+const SKATER_CAPS: Record<string, number> = { F: 36, D: 24 };
+const posWordOf = (p: any): string => {
+  const k = posOf(p);
+  return k === 'F' ? 'forward' : k === 'D' ? 'defense' : 'goalie';
+};
+
 // D1 stores timestamps in UTC ("YYYY-MM-DD HH:MM:SS", no zone marker), and
 // client-side stamps are ISO with Z. Everything displays in Central time,
 // labeled CT, regardless of the viewer's device zone.
@@ -471,6 +481,35 @@ export default function LightsOutAdminPage() {
   // Refunded rows keep their paid amount for the record but count nowhere:
   // not in money totals, divisions, goalie caps, swag, or team building
   const isPaid = (r: any) => !isReq(r) && (r.amount_paid_cents || 0) > 0 && r.status !== 'refunded';
+
+  // Paid spots held per city + division + position, so a nomination can be
+  // flagged FULL before staff approves it over the cap. Counts all cities
+  // (the waitlist tab spans both), each row judged against its own city.
+  const heldByKey: Record<string, number> = {};
+  for (const x of allRows) {
+    if (!isPaid(x)) continue;
+    const k = `${x.location || 'stl'}|${(x.age_level as string) || divisionOf(x.birth_year)}|${posOf(x.position)}`;
+    heldByKey[k] = (heldByKey[k] || 0) + 1;
+  }
+  const capStatus = (r: any): { div: string; posWord: string; held: number; cap: number; full: boolean } | null => {
+    const rloc = (r.location || 'stl') as string;
+    const d = (r.age_level as string) || divisionOf(r.birth_year);
+    const p = posOf(r.position);
+    const gcap = DIV_GOALIE_CAPS[d];
+    if (!gcap) return null; // Midget and Unknown are uncapped
+    const cap = p === 'G' ? gcap : rloc === 'chicago' && SKATER_CAPS[p] ? SKATER_CAPS[p] : 0;
+    if (!cap) return null;
+    const held = heldByKey[`${rloc}|${d}|${p}`] || 0;
+    return { div: d, posWord: posWordOf(r.position), held, cap, full: held >= cap };
+  };
+  // Send Code, with a stop sign when the position is already at cap - the
+  // invite code bypasses the sold-out gate, so this is the over-cap moment
+  const sendCodeGuard = (r: any) => {
+    const cs = capStatus(r);
+    if (cs?.full && !window.confirm(
+      `${cs.div} ${cs.posWord} spots are FULL (${cs.held}/${cs.cap} paid). The invite code bypasses the cap, so this family can still register and pay - putting the division OVER the limit.\n\nSend the code anyway?`)) return;
+    setStatus(r.id, 'invite_approved');
+  };
   // Request lifecycle: Requests = waiting on review. Approving moves them to
   // Code Sent. Registering moves them to Registered. Nothing stays behind,
   // so a zero Requests pill means nothing is being missed.
@@ -637,9 +676,8 @@ export default function LightsOutAdminPage() {
           } else if (r.status === 'goalie_waitlist' || r.status === 'waitlist') a.wait++;
           else a.req++;
         }
-        // Goalie caps per division (Chad, Nov 2026). At the cap, the public
-        // page routes new goalies to the free waitlist automatically.
-        const GOALIE_CAPS: Record<string, number> = { Mite: 6, Squirt: 8, 'Pee Wee': 8, Bantam: 6 };
+        // At the cap, the public page routes new players at that position
+        // to the free waitlist automatically (caps defined at module scope).
         const shown = ORDER.filter(d => agg[d]);
         return (
           <div className="mb-5">
@@ -672,12 +710,12 @@ export default function LightsOutAdminPage() {
                   {shown.map(d => {
                     const a = agg[d];
                     const g = a.pos['G'] || 0;
-                    const cap = GOALIE_CAPS[d];
+                    const cap = DIV_GOALIE_CAPS[d];
                     const goalieFull = !!cap && g >= cap;
                     // Chicago skater caps (Johnny 12/15): 36 F / 24 D per
                     // division, Midget uncapped - same divisions as goalies
-                    const fCap = loc === 'chicago' && cap ? 36 : 0;
-                    const dCap = loc === 'chicago' && cap ? 24 : 0;
+                    const fCap = loc === 'chicago' && cap ? SKATER_CAPS.F : 0;
+                    const dCap = loc === 'chicago' && cap ? SKATER_CAPS.D : 0;
                     const nF = a.pos['F'] || 0, nD = a.pos['D'] || 0;
                     return (
                       <div key={d} onClick={() => setDivFilter(divFilter === d ? null : d)}
@@ -996,6 +1034,15 @@ export default function LightsOutAdminPage() {
                     {chi && (
                       <span className={`inline-block mt-0.5 text-[9px] font-bold border rounded-full px-1.5 py-0.5 tracking-wide ${chi.cls}`}>{chi.label}</span>
                     )}
+                    {st === 'invite_requested' && (() => {
+                      const cs = capStatus(r);
+                      return cs?.full ? (
+                        <span className="inline-block mt-0.5 text-[9px] font-bold border rounded-full px-1.5 py-0.5 tracking-wide bg-red-50 text-red-600 border-red-200"
+                          title={`${cs.held} paid ${cs.posWord}s against a cap of ${cs.cap} - an invite code would go over the cap`}>
+                          {cs.div.toUpperCase()} {cs.posWord.toUpperCase()}S FULL - {cs.held}/{cs.cap} PAID
+                        </span>
+                      ) : null;
+                    })()}
                   </td>
                   <td className="px-2 py-2.5 text-[#6e6e73] hidden sm:table-cell">{String(r.birth_year || '').trim() || '-'}</td>
                   <td className="px-2 py-2.5 text-[#6e6e73] hidden sm:table-cell whitespace-nowrap">
@@ -1064,17 +1111,24 @@ export default function LightsOutAdminPage() {
                       </button>
                     </>)}
                     {st === 'invite_requested' && (<>
-                      <button onClick={() => setStatus(r.id, 'invite_approved')} disabled={busy === r.id}
+                      <button onClick={() => sendCodeGuard(r)} disabled={busy === r.id}
                         className="px-3 py-1.5 rounded-lg bg-green-600 text-white text-[11px] font-bold hover:bg-green-700 transition disabled:opacity-50 mr-1.5">
                         Send Code
                       </button>
+                      {capStatus(r)?.full && (
+                        <button onClick={() => setStatus(r.id, 'goalie_waitlist')} disabled={busy === r.id}
+                          title={`Position at cap: puts ${r.player_name} on the ${posWordOf(r.position)} waitlist and emails the family - send the code from the Waitlist tab when a spot opens`}
+                          className="px-2.5 py-1.5 rounded-lg bg-orange-500 text-white text-[11px] font-bold hover:bg-orange-600 transition disabled:opacity-50 mr-1.5">
+                          Waitlist
+                        </button>
+                      )}
                       <button onClick={() => setStatus(r.id, 'invite_denied')} disabled={busy === r.id}
                         className="px-2.5 py-1.5 rounded-lg bg-white border border-red-200 text-red-600 text-[11px] font-bold hover:bg-red-50 transition disabled:opacity-50">
                         Deny
                       </button>
                     </>)}
                     {st === 'goalie_waitlist' && (<>
-                      <button onClick={() => setStatus(r.id, 'invite_approved')} disabled={busy === r.id}
+                      <button onClick={() => sendCodeGuard(r)} disabled={busy === r.id}
                         className="px-3 py-1.5 rounded-lg bg-green-600 text-white text-[11px] font-bold hover:bg-green-700 transition disabled:opacity-50 mr-1.5">
                         Spot Opened + Send Code
                       </button>
@@ -1348,14 +1402,31 @@ export default function LightsOutAdminPage() {
                             <span className="block text-[12px] text-[#6e6e73]">{r.email || 'no email'}{r.phone ? ` · ${r.phone}` : ''}</span>
                           </td>
                           <td className="px-4 py-3 whitespace-nowrap">
-                            <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border ${r.status === 'goalie_waitlist' ? 'bg-orange-50 text-orange-700 border-orange-200' : 'bg-[#f0f7ff] text-[#0a6ebd] border-[#bfe0f5]'}`}>
-                              {r.status === 'goalie_waitlist' ? 'GOALIE' : 'SOLD OUT'}
+                            {r.status === 'goalie_waitlist' ? (() => {
+                              const cs = capStatus(r);
+                              return (
+                                <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border ${cs && !cs.full ? 'bg-green-50 text-green-700 border-green-200' : 'bg-orange-50 text-orange-700 border-orange-200'}`}
+                                  title={cs ? `${cs.held} paid ${cs.posWord}s of ${cs.cap}` : undefined}>
+                                  {posWordOf(r.position).toUpperCase()}{cs ? ` ${cs.held}/${cs.cap}` : ''}{cs && !cs.full ? ' - SPOT OPEN' : ''}
+                                </span>
+                              );
+                            })() : (
+                            <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border bg-[#f0f7ff] text-[#0a6ebd] border-[#bfe0f5]">
+                              SOLD OUT
                             </span>
+                            )}
                             <span className="block text-[11px] text-[#86868b] mt-0.5">from {(r.location || 'stl') === 'chicago' ? 'Chicago' : 'St. Louis'}</span>
                           </td>
                           <td className="px-4 py-3 text-[12px] text-[#6e6e73] whitespace-nowrap">{ctDate(r.created_at) || '-'}</td>
                           <td className="px-4 py-3">
                             <div className="flex flex-col items-end gap-1.5 whitespace-nowrap">
+                            {r.status === 'goalie_waitlist' && (
+                              <button onClick={() => sendCodeGuard(r)} disabled={busy === r.id || !r.email}
+                                title={`Emails ${r.parent_name || 'the family'} a single-use invite code - the spot is claimed when they pay`}
+                                className="px-3 py-1.5 rounded-lg text-[11px] font-bold bg-green-600 text-white border border-green-600 hover:bg-green-700 transition disabled:opacity-40">
+                                Spot opened - Send invite code
+                              </button>
+                            )}
                             <button onClick={() => inviteToStl(r, !!r.stl_invite_sent_at)} disabled={chicagoBusy === r.id || !r.email}
                               className={`px-3 py-1.5 rounded-lg text-[11px] font-bold border transition disabled:opacity-40 ${r.stl_invite_sent_at ? 'bg-white text-[#86868b] border-[#e8e8ed] hover:border-[#003e79]/40' : 'bg-[#003e79] text-white border-[#003e79] hover:brightness-110'}`}>
                               {r.stl_invite_sent_at ? `Resend St. Louis (sent ${ctDate(r.stl_invite_sent_at)})` : 'Invite to St. Louis'}

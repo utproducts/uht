@@ -778,7 +778,7 @@ lightsOutRoutes.patch('/admin/requests/:id/details', authMiddleware, requireRole
   });
 
 lightsOutRoutes.patch('/admin/requests/:id', authMiddleware, requireRole('admin', 'director'),
-  zValidator('json', z.object({ status: z.enum(['approved', 'denied', 'pending', 'invite_approved', 'invite_denied', 'goalie_waitlist']) })), async (c) => {
+  zValidator('json', z.object({ status: z.enum(['approved', 'denied', 'pending', 'invite_approved', 'invite_denied', 'goalie_waitlist', 'invite_requested']) })), async (c) => {
     const id = c.req.param('id');
     const { status } = c.req.valid('json');
     const db = c.env.DB;
@@ -795,6 +795,11 @@ lightsOutRoutes.patch('/admin/requests/:id', authMiddleware, requireRole('admin'
 
     // Approving a no-star INVITE REQUEST issues a single-use code and sends
     // the congratulations email with it; the code unlocks the register form
+    // Position word off the row, for waitlist emails: the goalie_waitlist
+    // status has carried forwards and defensemen too since 12/15/26
+    const rowPk = (String(row.position || 'G').trim().toUpperCase()[0] || 'G');
+    const rowPosWord = rowPk === 'F' ? 'forward' : rowPk === 'D' ? 'defense' : 'goalie';
+
     if (status === 'invite_approved' && row.status !== 'invite_approved') {
       const offWaitlist = row.status === 'goalie_waitlist';
       let code = row.invite_code;
@@ -808,10 +813,10 @@ lightsOutRoutes.patch('/admin/requests/:id', authMiddleware, requireRole('admin'
         await db.prepare('UPDATE lights_out_registrations SET invite_code = ? WHERE id = ?').bind(code, id).run();
       }
       const iloc = locOf(row.location);
-      await sendEmail(c.env, row.email, offWaitlist ? `A goalie spot opened - ${row.player_name} is invited` : `${row.player_name} is invited - Lights Out Invitational`,
+      await sendEmail(c.env, row.email, offWaitlist ? `A ${rowPosWord} spot opened - ${row.player_name} is invited` : `${row.player_name} is invited - Lights Out Invitational`,
         emailShell(`
-          <p style="margin:0 0 14px;font-size:19px;font-weight:bold;color:#39ff14;">${offWaitlist ? 'A GOALIE SPOT OPENED.' : 'CONGRATULATIONS.'} ${String(row.player_name).toUpperCase()} IS INVITED.</p>
-          <p style="margin:0 0 14px;">${offWaitlist ? `A goalie spot just opened up, and it goes straight to the waitlist - that means ${row.player_name}.` : 'Your invite request made the cut.'} ${row.player_name} is officially invited to the <b style="color:#7fd8ff;">Lights Out Invitational</b> - ${iloc.whenWhere}. Dark arena, glowing ice, and every player keeps the custom glow jerseys, collector stick, and glow puck.</p>
+          <p style="margin:0 0 14px;font-size:19px;font-weight:bold;color:#39ff14;">${offWaitlist ? `A ${rowPosWord.toUpperCase()} SPOT OPENED.` : 'CONGRATULATIONS.'} ${String(row.player_name).toUpperCase()} IS INVITED.</p>
+          <p style="margin:0 0 14px;">${offWaitlist ? `A ${rowPosWord} spot just opened up, and it goes straight to the waitlist - that means ${row.player_name}.` : 'Your invite request made the cut.'} ${row.player_name} is officially invited to the <b style="color:#7fd8ff;">Lights Out Invitational</b> - ${iloc.whenWhere}. Dark arena, glowing ice, and every player keeps the custom glow jerseys, collector stick, and glow puck.</p>
           <p style="margin:0 0 10px;">Your single-use invite code:</p>
           <p style="margin:0 0 14px;text-align:center;"><span style="display:inline-block;background:#04091a;border:1px solid rgba(57,255,20,.5);border-radius:10px;padding:12px 26px;font-size:22px;font-weight:bold;letter-spacing:4px;color:#39ff14;">${code}</span></p>
           <p style="margin:0 0 16px;text-align:center;">
@@ -827,6 +832,25 @@ lightsOutRoutes.patch('/admin/requests/:id', authMiddleware, requireRole('admin'
     if (status === 'approved' && row.status !== 'approved') {
       const m = approvedEmail(row, id);
       await sendEmail(c.env, row.email, m.subject, m.html);
+    }
+
+    // Approve-for-waitlist (Chad, 12/19/26): the position is at cap, so
+    // instead of over-capping with a code, staff parks the nomination on
+    // the position waitlist. Family gets the same email the public cap
+    // gate sends. Only fires off a fresh request - restoring a denied
+    // waitlist row (invite_denied -> goalie_waitlist) stays silent.
+    if (status === 'goalie_waitlist' && row.status === 'invite_requested' && row.email) {
+      const wloc = locOf(row.location);
+      const posName = rowPk === 'F' ? 'Forward' : rowPk === 'D' ? 'Defense' : 'Goalie';
+      const first = String(row.player_name || '').trim().split(' ')[0] || 'your player';
+      await sendEmail(c.env, row.email, `${row.player_name} is on the Lights Out ${rowPosWord} waitlist`,
+        emailShell(`
+          <h2 style="margin:0 0 14px;color:#39ff14;font-size:19px;">You are on the ${rowPosWord} waitlist</h2>
+          <p style="margin:0 0 14px;">Hi ${row.parent_name},</p>
+          <p style="margin:0 0 14px;">We reviewed your invite request, and here is where it stands: ${posName.toLowerCase()} spots for ${first}'s age group are completely full - that is how fast this event is moving. The good news: <b style="color:#7fd8ff;">${row.player_name}</b> is officially on the ${rowPosWord} waitlist for the Lights Out Invitational, ${wloc.whenWhere}.</p>
+          <p style="margin:0 0 14px;">No payment is due and there is nothing else you need to do. The moment a ${rowPosWord} spot opens, we email you a single-use invite code - codes go out in waitlist order, and the spot is claimed when payment is made.</p>
+          <p style="margin:0;">${rowPk === 'G' ? `Keep ${first} in the crease. We hope to see those pads under the glow.` : `Keep ${first} skating. We hope to see them under the glow.`}</p>
+        `, logoFor(wloc)));
     }
     return c.json({ success: true });
   });
