@@ -137,6 +137,59 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const [userName, setUserName] = useState(readUserName);
   const [dataRestricted, setDataRestricted] = useState(false);
   useEffect(() => { setDataRestricted(readDataRestricted()); }, []);
+
+  // First-load profiler: the reported 10s+ first loads never reproduce in
+  // server-side measurements, so capture the browser's own timings once per
+  // session and post them for diagnosis. Fires 8s after mount so page data
+  // fetches are included; removable once the slow path is identified.
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem('uht-perf-logged')) return;
+      sessionStorage.setItem('uht-perf-logged', '1');
+    } catch { return; }
+    const timer = setTimeout(() => {
+      try {
+        const nav = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+        const res = (performance.getEntriesByType('resource') as PerformanceResourceTiming[])
+          .filter(r => r.duration > 80)
+          .sort((a, b) => b.duration - a.duration)
+          .slice(0, 25)
+          .map(r => ({
+            url: r.name.replace(/^https?:\/\//, '').slice(0, 140),
+            type: r.initiatorType,
+            start: Math.round(r.startTime),
+            dur: Math.round(r.duration),
+            size: (r as any).transferSize || 0,
+          }));
+        const conn = (navigator as any).connection || {};
+        const trace = {
+          nav: nav ? {
+            redirect: Math.round(nav.redirectEnd - nav.redirectStart),
+            dns: Math.round(nav.domainLookupEnd - nav.domainLookupStart),
+            tcp: Math.round(nav.connectEnd - nav.connectStart),
+            ttfb: Math.round(nav.responseStart - nav.requestStart),
+            download: Math.round(nav.responseEnd - nav.responseStart),
+            domInteractive: Math.round(nav.domInteractive),
+            domComplete: Math.round(nav.domComplete),
+            loadEvent: Math.round(nav.loadEventEnd),
+            navType: nav.type,
+          } : null,
+          slowest: res,
+          net: { type: conn.effectiveType || '', rtt: conn.rtt || 0, downlink: conn.downlink || 0 },
+          screen: `${window.screen.width}x${window.screen.height}`,
+          standalone: (navigator as any).standalone === true,
+        };
+        const token = localStorage.getItem('uht_token');
+        fetch('https://uht.chad-157.workers.dev/api/analytics/perf-log', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+          body: JSON.stringify({ page: window.location.pathname, trace }),
+          keepalive: true,
+        }).catch(() => {});
+      } catch {}
+    }, 8000);
+    return () => clearTimeout(timer);
+  }, []);
   const [hasAccess, setHasAccess] = useState<boolean | null>(null);
   // Mobile: the 224px sidebar eats most of a phone screen, so it becomes a
   // slide-in drawer, hidden by default. Unchanged on md and up.

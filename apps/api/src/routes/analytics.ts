@@ -45,6 +45,38 @@ analyticsRoutes.post('/track', optionalAuth, zValidator('json', trackSchema), as
 });
 
 // ==================
+// First-load performance traces from the admin pages. Chad reports 10s+
+// first loads that no server-side measurement reproduces, so the admin
+// layout posts the browser's own navigation + resource timings here once
+// per session. Read with GET /perf-log (admin).
+// ==================
+analyticsRoutes.post('/perf-log', optionalAuth, async (c) => {
+  const db = c.env.DB;
+  let body: any = {};
+  try { body = await c.req.json(); } catch { return c.json({ success: false }, 400); }
+  const payload = JSON.stringify(body?.trace || {}).slice(0, 24000);
+  const user = (c as any).get('user');
+  try {
+    await db.prepare(`CREATE TABLE IF NOT EXISTS admin_perf_log (
+      id TEXT PRIMARY KEY, user_email TEXT, page TEXT, user_agent TEXT,
+      payload TEXT, created_at TEXT DEFAULT (datetime('now'))
+    )`).run();
+  } catch {}
+  await db.prepare(`INSERT INTO admin_perf_log (id, user_email, page, user_agent, payload) VALUES (?, ?, ?, ?, ?)`)
+    .bind(crypto.randomUUID().replace(/-/g, ''), user?.email || null,
+      String(body?.page || '').slice(0, 200), c.req.header('user-agent') || null, payload).run();
+  return c.json({ success: true });
+});
+
+analyticsRoutes.get('/perf-log', authMiddleware, requireRole('admin'), async (c) => {
+  const db = c.env.DB;
+  try {
+    const rows = await db.prepare(`SELECT * FROM admin_perf_log ORDER BY created_at DESC LIMIT 25`).all();
+    return c.json({ success: true, data: rows.results || [] });
+  } catch { return c.json({ success: true, data: [] }); }
+});
+
+// ==================
 // Track batch activity (multiple events at once)
 // ==================
 analyticsRoutes.post('/track/batch', optionalAuth, async (c) => {
