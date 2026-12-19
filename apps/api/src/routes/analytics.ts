@@ -1177,13 +1177,14 @@ analyticsRoutes.get('/reports/marketing', authMiddleware, requireRole('admin', '
 // authMiddleware for non-browser clients, one per user per hour.
 // KV-cached: the monthly bucket scans a year of a 5M+ row table.
 // ==================
-analyticsRoutes.get('/reports/traffic', authMiddleware, requireRole('admin', 'director'), async (c) => {
-  const db = c.env.DB;
-  try {
-    const cached = await c.env.SESSIONS.get('analytics:traffic', 'json');
-    if (cached) return c.json({ success: true, data: cached, cached: true });
-  } catch {}
-
+// The six GROUP BYs below cost seconds each even with idx_ual_traffic
+// (user_activity_log is 7.9M rows). Run inline and in parallel they starved
+// every other dashboard query on cold loads - D1 is one SQLite - which
+// 500'd this report AND blanked unrelated cards (12/19/26). So: queries run
+// SEQUENTIALLY, the cache lives 7 days, and a stale cache is served
+// immediately while a background refresh rebuilds it.
+async function buildTrafficReport(env: Env) {
+  const db = env.DB;
   const WEB = `activity_type = 'page_view' AND (page_path IS NULL OR page_path NOT LIKE '/admin%')`;
   const APP = `activity_type = 'app_open'`;
   // Buckets are Central time (fixed -6: close enough across DST) so "today"
@@ -1193,44 +1194,42 @@ analyticsRoutes.get('/reports/traffic', authMiddleware, requireRole('admin', 'di
   const weekOf = `date(created_at, '-6 hours', 'weekday 0', '-6 days')`;
   const monthOf = `strftime('%Y-%m', datetime(created_at, '-6 hours'))`;
 
-  const [daily, weekly, monthly, appDaily, appWeekly, appMonthly] = await Promise.all([
-    db.prepare(`
-      SELECT ${dayOf} as bucket, COUNT(*) as views, COUNT(DISTINCT session_id) as visitors
-      FROM user_activity_log
-      WHERE ${WEB} AND created_at >= date('now', '-31 days')
-      GROUP BY bucket ORDER BY bucket
-    `).all(),
-    db.prepare(`
-      SELECT ${weekOf} as bucket, COUNT(*) as views, COUNT(DISTINCT session_id) as visitors
-      FROM user_activity_log
-      WHERE ${WEB} AND created_at >= date('now', 'weekday 0', '-6 days', '-78 days')
-      GROUP BY bucket ORDER BY bucket
-    `).all(),
-    db.prepare(`
-      SELECT ${monthOf} as bucket, COUNT(*) as views, COUNT(DISTINCT session_id) as visitors
-      FROM user_activity_log
-      WHERE ${WEB} AND created_at >= date('now', 'start of month', '-11 months', '-1 day')
-      GROUP BY bucket ORDER BY bucket
-    `).all(),
-    db.prepare(`
-      SELECT ${dayOf} as bucket, COUNT(DISTINCT user_id) as users, COUNT(*) as sessions
-      FROM user_activity_log
-      WHERE ${APP} AND created_at >= date('now', '-31 days')
-      GROUP BY bucket ORDER BY bucket
-    `).all(),
-    db.prepare(`
-      SELECT ${weekOf} as bucket, COUNT(DISTINCT user_id) as users, COUNT(*) as sessions
-      FROM user_activity_log
-      WHERE ${APP} AND created_at >= date('now', 'weekday 0', '-6 days', '-78 days')
-      GROUP BY bucket ORDER BY bucket
-    `).all(),
-    db.prepare(`
-      SELECT ${monthOf} as bucket, COUNT(DISTINCT user_id) as users, COUNT(*) as sessions
-      FROM user_activity_log
-      WHERE ${APP} AND created_at >= date('now', 'start of month', '-11 months', '-1 day')
-      GROUP BY bucket ORDER BY bucket
-    `).all(),
-  ]);
+  const daily = await db.prepare(`
+    SELECT ${dayOf} as bucket, COUNT(*) as views, COUNT(DISTINCT session_id) as visitors
+    FROM user_activity_log
+    WHERE ${WEB} AND created_at >= date('now', '-31 days')
+    GROUP BY bucket ORDER BY bucket
+  `).all();
+  const weekly = await db.prepare(`
+    SELECT ${weekOf} as bucket, COUNT(*) as views, COUNT(DISTINCT session_id) as visitors
+    FROM user_activity_log
+    WHERE ${WEB} AND created_at >= date('now', 'weekday 0', '-6 days', '-78 days')
+    GROUP BY bucket ORDER BY bucket
+  `).all();
+  const monthly = await db.prepare(`
+    SELECT ${monthOf} as bucket, COUNT(*) as views, COUNT(DISTINCT session_id) as visitors
+    FROM user_activity_log
+    WHERE ${WEB} AND created_at >= date('now', 'start of month', '-11 months', '-1 day')
+    GROUP BY bucket ORDER BY bucket
+  `).all();
+  const appDaily = await db.prepare(`
+    SELECT ${dayOf} as bucket, COUNT(DISTINCT user_id) as users, COUNT(*) as sessions
+    FROM user_activity_log
+    WHERE ${APP} AND created_at >= date('now', '-31 days')
+    GROUP BY bucket ORDER BY bucket
+  `).all();
+  const appWeekly = await db.prepare(`
+    SELECT ${weekOf} as bucket, COUNT(DISTINCT user_id) as users, COUNT(*) as sessions
+    FROM user_activity_log
+    WHERE ${APP} AND created_at >= date('now', 'weekday 0', '-6 days', '-78 days')
+    GROUP BY bucket ORDER BY bucket
+  `).all();
+  const appMonthly = await db.prepare(`
+    SELECT ${monthOf} as bucket, COUNT(DISTINCT user_id) as users, COUNT(*) as sessions
+    FROM user_activity_log
+    WHERE ${APP} AND created_at >= date('now', 'start of month', '-11 months', '-1 day')
+    GROUP BY bucket ORDER BY bucket
+  `).all();
 
   const data = {
     web: {
@@ -1247,6 +1246,20 @@ analyticsRoutes.get('/reports/traffic', authMiddleware, requireRole('admin', 'di
     generated_at: new Date().toISOString(),
   };
 
-  try { await c.env.SESSIONS.put('analytics:traffic', JSON.stringify(data), { expirationTtl: 1800 }); } catch {}
+  try { await env.SESSIONS.put('analytics:traffic', JSON.stringify(data), { expirationTtl: 7 * 24 * 3600 }); } catch {}
+  return data;
+}
+
+analyticsRoutes.get('/reports/traffic', authMiddleware, requireRole('admin', 'director'), async (c) => {
+  let cached: any = null;
+  try { cached = await c.env.SESSIONS.get('analytics:traffic', 'json'); } catch {}
+  if (cached) {
+    const ageMs = Date.now() - new Date(cached.generated_at || 0).getTime();
+    if (!cached.generated_at || ageMs > 30 * 60 * 1000) {
+      try { c.executionCtx.waitUntil(buildTrafficReport(c.env)); } catch {}
+    }
+    return c.json({ success: true, data: cached, cached: true });
+  }
+  const data = await buildTrafficReport(c.env);
   return c.json({ success: true, data });
 });
