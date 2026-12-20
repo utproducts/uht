@@ -4491,8 +4491,13 @@ function ScorekeepersTab({ eventId }: { eventId: string }) {
 function TournamentGuideCard({ eventId }: { eventId: string }) {
   const [status, setStatus] = useState<{ teams: number; emails_sent: number; teams_sent: number; last_sent: string | null } | null>(null);
   const [sending, setSending] = useState(false);
-  const [confirming, setConfirming] = useState(false);
   const [result, setResult] = useState('');
+  // The send flow runs through a preview popup: clicking Send or Resend
+  // first renders a real team's copy of the guide (current wording
+  // included), and nothing goes out until Send is clicked inside it.
+  const [mode, setMode] = useState<'send' | 'resend' | null>(null);
+  const [preview, setPreview] = useState<{ subject: string; html: string; teamName: string } | null>(null);
+  const [previewErr, setPreviewErr] = useState('');
 
   const load = () => {
     fetch(`https://uht.chad-157.workers.dev/api/email/event-info/${eventId}/status`, { headers: adminHeaders() })
@@ -4502,31 +4507,60 @@ function TournamentGuideCard({ eventId }: { eventId: string }) {
   };
   useEffect(load, [eventId]);
 
+  const openPreview = async (m: 'send' | 'resend') => {
+    setResult(''); setPreviewErr(''); setPreview(null); setMode(m);
+    try {
+      const j = await fetch(`https://uht.chad-157.workers.dev/api/email/event-info/${eventId}/preview`, { headers: adminHeaders() })
+        .then(r => r.json()) as any;
+      if (j.success) setPreview(j.data);
+      else setPreviewErr(j.error || 'Preview failed to load');
+    } catch { setPreviewErr('Preview failed to load'); }
+  };
+
+  const closePreview = () => { if (!sending) { setMode(null); setPreview(null); setPreviewErr(''); } };
+
   const send = async () => {
+    const resend = mode === 'resend';
     setSending(true);
     setResult('');
     try {
-      const r = await fetch(`https://uht.chad-157.workers.dev/api/email/event-info/${eventId}/send`, {
-        method: 'POST', headers: adminHeaders(),
-      }).then(res => res.json()) as any;
-      if (r.success) {
-        const d = r.data;
+      // Resends come back in waves of 40 (big events exceed what one API
+      // call can send), so keep calling until the API reports nothing left
+      let totalSent = 0;
+      let d: any = null;
+      for (let wave = 0; wave < 50; wave++) {
+        const r = await fetch(`https://uht.chad-157.workers.dev/api/email/event-info/${eventId}/send`, {
+          method: 'POST', headers: adminHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify(resend ? { resend: true } : {}),
+        }).then(res => res.json()) as any;
+        if (!r.success) {
+          setResult(r.error || 'Send failed');
+          d = null;
+          break;
+        }
+        d = r.data;
+        totalSent += d.sent;
+        if (!resend || !(d.remaining > 0)) break;
+        setResult(`Sending… ${totalSent} email${totalSent !== 1 ? 's' : ''} out, ${d.remaining} to go.`);
+      }
+      if (d) {
         setResult(
-          d.sent === 0 && d.skipped > 0
-            ? 'Nothing new to send - every team already received the guide.'
-            : `Sent ${d.sent} email${d.sent !== 1 ? 's' : ''} across ${d.teams} team${d.teams !== 1 ? 's' : ''}` +
-              (d.skipped ? ` (${d.skipped} recipient${d.skipped !== 1 ? 's' : ''} already had it)` : '') +
+          resend && totalSent === 0 && d.skipped > 0
+            ? 'Everyone already got this version within the last few minutes - wait 5 minutes before resending again.'
+            : totalSent === 0 && d.skipped > 0
+            ? 'Nothing new to send - every team already received the guide. Use Resend to All Teams to push a corrected guide back out.'
+            : `${resend ? 'Resent' : 'Sent'} ${totalSent} email${totalSent !== 1 ? 's' : ''} across ${d.teams} team${d.teams !== 1 ? 's' : ''}` +
+              (!resend && d.skipped ? ` (${d.skipped} recipient${d.skipped !== 1 ? 's' : ''} already had it)` : '') +
               (d.no_email ? `. ${d.no_email} team${d.no_email !== 1 ? 's have' : ' has'} no email on file.` : '')
         );
         load();
-      } else {
-        setResult(r.error || 'Send failed');
       }
     } catch {
-      setResult('Send failed');
+      setResult('Send failed partway - click Resend again; it picks up where it left off without double-sending.');
     }
     setSending(false);
-    setConfirming(false);
+    setMode(null);
+    setPreview(null);
   };
 
   return (
@@ -4543,26 +4577,63 @@ function TournamentGuideCard({ eventId }: { eventId: string }) {
             )}
           </p>
         </div>
-        {confirming ? (
-          <div className="flex items-center gap-2">
-            <span className="text-sm font-semibold text-[#1d1d1f]">Email {status?.teams || 0} teams now?</span>
-            <button onClick={send} disabled={sending}
-              className="px-4 py-2 rounded-xl bg-[#003e79] text-white text-sm font-bold hover:bg-[#00509e] transition disabled:opacity-50">
-              {sending ? 'Sending…' : 'Yes, Send'}
+        <div className="flex items-center gap-2">
+          {status && status.teams_sent > 0 && (
+            <button onClick={() => openPreview('resend')}
+              title="Everyone gets the guide again, including teams that already received it - for pushing out a corrected email"
+              className="px-4 py-2.5 rounded-xl bg-white border border-amber-400 text-amber-700 text-sm font-bold hover:bg-amber-50 transition">
+              Resend to All Teams
             </button>
-            <button onClick={() => setConfirming(false)} disabled={sending}
-              className="px-4 py-2 rounded-xl bg-white border border-[#e8e8ed] text-[#6e6e73] text-sm font-semibold hover:bg-[#fafafa] transition">
-              Cancel
-            </button>
-          </div>
-        ) : (
-          <button onClick={() => { setResult(''); setConfirming(true); }}
+          )}
+          <button onClick={() => openPreview('send')}
             className="px-5 py-2.5 rounded-xl bg-[#003e79] text-white text-sm font-bold hover:bg-[#00509e] transition">
             {status && status.teams_sent > 0 ? 'Send to New Teams' : 'Send Tournament Guide'}
           </button>
-        )}
+        </div>
       </div>
       {result && <p className="text-sm font-semibold text-green-700 mt-3">{result}</p>}
+
+      {mode && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={closePreview}>
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden" onClick={e => e.stopPropagation()}>
+            <div className="px-5 py-4 border-b border-[#e8e8ed]">
+              <p className="text-[11px] font-bold text-[#86868b] uppercase tracking-widest">
+                {mode === 'resend' ? 'Resend preview - goes to ALL teams again' : 'Preview before sending'}
+              </p>
+              <p className="text-sm font-bold text-[#1d1d1f] mt-1">{preview ? preview.subject : previewErr ? 'Preview unavailable' : 'Building the preview…'}</p>
+              {preview && (
+                <p className="text-xs text-[#6e6e73] mt-0.5">
+                  Showing {preview.teamName}&apos;s copy - every team gets its own version (their roster, payment and division details).
+                </p>
+              )}
+            </div>
+            <div className="flex-1 overflow-auto bg-[#f5f5f7]" style={{ minHeight: '320px' }}>
+              {preview ? (
+                <iframe srcDoc={preview.html} title="Tournament guide preview" sandbox="" className="w-full border-0 bg-white" style={{ height: '60vh' }} />
+              ) : previewErr ? (
+                <p className="text-sm font-semibold text-red-600 p-6">{previewErr}</p>
+              ) : (
+                <p className="text-sm text-[#86868b] p-6">Building the preview…</p>
+              )}
+            </div>
+            <div className="px-5 py-4 border-t border-[#e8e8ed] flex flex-wrap items-center justify-end gap-2">
+              {mode === 'resend' && (
+                <span className="mr-auto text-xs font-semibold text-amber-700">
+                  Resends to every coach/manager of all {status?.teams || 0} approved teams.
+                </span>
+              )}
+              <button onClick={closePreview} disabled={sending}
+                className="px-4 py-2 rounded-xl bg-white border border-[#e8e8ed] text-[#6e6e73] text-sm font-semibold hover:bg-[#fafafa] transition">
+                Cancel
+              </button>
+              <button onClick={send} disabled={sending || !preview}
+                className={`px-5 py-2 rounded-xl text-white text-sm font-bold transition disabled:opacity-50 ${mode === 'resend' ? 'bg-amber-600 hover:bg-amber-700' : 'bg-[#003e79] hover:bg-[#00509e]'}`}>
+                {sending ? 'Sending…' : mode === 'resend' ? `Yes, Resend to All ${status?.teams || 0} Teams` : `Yes, Send to ${status?.teams || 0} Teams`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

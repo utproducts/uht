@@ -8,7 +8,7 @@
  */
 
 import { buildEventInfoHtml } from './event-info-email';
-import { getEventResolvedFields, replaceVars } from './template-overrides';
+import { getEventResolvedFields, replaceVars, isTemplateEnabled } from './template-overrides';
 
 const TEMPLATE_ID = 'event_info_30day';
 const FROM = 'Ultimate Hockey Tournaments <johnny@ultimatetournaments.com>';
@@ -179,7 +179,7 @@ export async function buildGuideForRegistration(env: any, registrationId: string
   };
 }
 
-export async function sendEventInfoForEvent(env: any, event: any): Promise<{ teams: number; sent: number; skipped: number; no_email: number }> {
+export async function sendEventInfoForEvent(env: any, event: any, opts?: { resend?: boolean; maxSends?: number }): Promise<{ teams: number; sent: number; skipped: number; no_email: number; remaining: number }> {
   const db = env.DB;
   // APPROVED teams only (Chad, 9/26) — pending/unapproved teams never get the guide
   const regs = (await db.prepare(`
@@ -189,7 +189,7 @@ export async function sendEventInfoForEvent(env: any, event: any): Promise<{ tea
     WHERE er.event_id = ? AND er.status = 'approved'
   `).bind(event.id).all()).results || [];
 
-  return sendEventInfoToRegs(env, event, regs);
+  return sendEventInfoToRegs(env, event, regs, opts);
 }
 
 /**
@@ -220,9 +220,18 @@ export async function sendEventInfoOnApproval(env: any, registrationId: string):
   return { sent: r.sent };
 }
 
-async function sendEventInfoToRegs(env: any, event: any, regs: any[]): Promise<{ teams: number; sent: number; skipped: number; no_email: number }> {
+// opts.resend (Chad, 12/20/26): send to everyone AGAIN - for when the guide
+// content had a mistake and the fixed version must go back out. Staff only;
+// the sweep never resends. Resends run in resumable waves: each send
+// re-stamps the log, and a recipient stamped within the last 5 minutes is
+// skipped - so repeat calls (batch cap, crash, double click, page refresh)
+// pick up where the last one stopped without double-sending. maxSends caps
+// emails per call to stay under Worker subrequest limits on big events;
+// out.remaining tells the caller to call again.
+async function sendEventInfoToRegs(env: any, event: any, regs: any[], opts?: { resend?: boolean; maxSends?: number }): Promise<{ teams: number; sent: number; skipped: number; no_email: number; remaining: number }> {
   const db = env.DB;
-  const out = { teams: 0, sent: 0, skipped: 0, no_email: 0 };
+  const out = { teams: 0, sent: 0, skipped: 0, no_email: 0, remaining: 0 };
+  const budget = opts?.maxSends || Number.POSITIVE_INFINITY;
   const fields = await getEventResolvedFields(db, TEMPLATE_ID, event.id);
   const ctx = await getEventInfoContext(db, event);
   const campaignId = await guideCampaignFor(db, event, fields.subject);
@@ -239,6 +248,23 @@ async function sendEventInfoToRegs(env: any, event: any, regs: any[]): Promise<{
         .filter((e: string) => emailRe.test(e) && !e.includes('..'))
     )];
     if (recipients.length === 0) { out.no_email++; continue; }
+
+    // Which addresses still need this wave? Decided up front so a
+    // budget-exhausted call can report what is left without building html
+    const pending: string[] = [];
+    for (const email of recipients) {
+      const row = await db.prepare(
+        "SELECT sent_at, CASE WHEN sent_at > datetime('now', '-5 minutes') THEN 1 ELSE 0 END as fresh FROM automated_email_log WHERE template_id = ? AND registration_id = ? AND email = ?"
+      ).bind(TEMPLATE_ID, reg.id, email).first();
+      if (!opts?.resend) {
+        if (row) { out.skipped++; continue; }
+      } else if (row && row.fresh) {
+        out.skipped++; continue; // stamped minutes ago = this wave already reached them
+      }
+      pending.push(email);
+    }
+    if (pending.length === 0) continue;
+    if (out.sent >= budget) { out.remaining += pending.length; continue; }
 
     const rosterCount = await rosterCountFor(db, reg);
     const vars = {
@@ -260,11 +286,8 @@ async function sendEventInfoToRegs(env: any, event: any, regs: any[]): Promise<{
       _overrides: fields,
     });
 
-    for (const email of recipients) {
-      const already = await db.prepare(
-        'SELECT id FROM automated_email_log WHERE template_id = ? AND registration_id = ? AND email = ?'
-      ).bind(TEMPLATE_ID, reg.id, email).first();
-      if (already) { out.skipped++; continue; }
+    for (const email of pending) {
+      if (out.sent >= budget) { out.remaining++; continue; }
 
       try {
         const resp = await fetch('https://api.resend.com/emails', {
@@ -280,6 +303,13 @@ async function sendEventInfoToRegs(env: any, event: any, regs: any[]): Promise<{
         await db.prepare(
           'INSERT OR IGNORE INTO automated_email_log (template_id, event_id, registration_id, email) VALUES (?, ?, ?, ?)'
         ).bind(TEMPLATE_ID, event.id, reg.id, email).run();
+        if (opts?.resend) {
+          // Refresh the log stamp so "last sent" on the admin card reflects
+          // the resend (INSERT OR IGNORE keeps the original row otherwise)
+          await db.prepare(
+            "UPDATE automated_email_log SET sent_at = datetime('now') WHERE template_id = ? AND registration_id = ? AND email = ?"
+          ).bind(TEMPLATE_ID, reg.id, email).run();
+        }
         await recordCampaignSend(db, campaignId, email, `${reg.team_name || ''}`, respJson?.id || null);
         out.sent++;
         lastSample = { subject, html };
@@ -289,7 +319,9 @@ async function sendEventInfoToRegs(env: any, event: any, regs: any[]): Promise<{
     }
   }
 
-  if (lastSample) await sendBlastCopy(env, lastSample.subject, lastSample.html, out.sent);
+  // One staff blast copy per blast, not per wave: on a batched resend only
+  // the final call (nothing remaining) sends it
+  if (lastSample && out.remaining === 0) await sendBlastCopy(env, lastSample.subject, lastSample.html, out.sent);
   return out;
 }
 

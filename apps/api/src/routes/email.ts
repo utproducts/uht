@@ -888,14 +888,37 @@ emailRoutes.get('/event-info/:eventId/status', authMiddleware, requireRole('admi
   });
 });
 
+// Preview: the real rendered guide for one of this event's approved teams
+// (current template overrides included), so staff sees exactly what goes
+// out before clicking send. Shown in the popup on the admin event page.
+emailRoutes.get('/event-info/:eventId/preview', authMiddleware, requireRole('admin', 'director'), async (c) => {
+  const db = c.env.DB;
+  const reg = await db.prepare(
+    "SELECT id FROM event_registrations WHERE event_id = ? AND status = 'approved' ORDER BY team_name LIMIT 1"
+  ).bind(c.req.param('eventId')).first<any>();
+  if (!reg) return c.json({ success: false, error: 'No approved teams on this event yet' }, 404);
+  const { buildGuideForRegistration } = await import('../lib/event-info-sweep');
+  const g = await buildGuideForRegistration(c.env, reg.id);
+  if (!g) return c.json({ success: false, error: 'Could not build the guide preview' }, 500);
+  return c.json({ success: true, data: g });
+});
+
 emailRoutes.post('/event-info/:eventId/send', authMiddleware, requireRole('admin', 'director'), async (c) => {
   const db = c.env.DB;
   const eventId = c.req.param('eventId');
   const event = await db.prepare('SELECT * FROM events WHERE id = ?').bind(eventId).first<any>();
   if (!event) return c.json({ success: false, error: 'Event not found' }, 404);
 
+  // { resend: true } sends to every approved team again - for pushing out
+  // a corrected guide. Resends run in waves of 40 emails (big events would
+  // blow the Worker subrequest limit in one call); anyone stamped in the
+  // last 5 minutes is skipped, so the admin card just keeps calling until
+  // remaining = 0 and no retry path can double-send.
+  const body = await c.req.json().catch(() => ({})) as any;
   const { sendEventInfoForEvent } = await import('../lib/event-info-sweep');
-  const result = await sendEventInfoForEvent(c.env, event);
+  const result = body.resend
+    ? await sendEventInfoForEvent(c.env, event, { resend: true, maxSends: 40 })
+    : await sendEventInfoForEvent(c.env, event);
   return c.json({ success: true, data: result });
 });
 
