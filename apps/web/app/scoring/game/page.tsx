@@ -751,11 +751,11 @@ function ScoringPageInner() {
     postEvent({ eventType: 'period_start', period: next });
   };
   const endGame = () => {
-    // Tied non-pool games need a winner. The server enforces this (it checks
-    // recorded shootout rounds), but warn here so the crew records the
-    // shootout BEFORE tapping End Game instead of hitting a rejection.
+    // Tied bracket games need a winner (pool and placement may tie). The
+    // server enforces this (it checks recorded shootout rounds), but warn
+    // here so the crew records the shootout BEFORE tapping End Game.
     const tied = game && (game.home_score || 0) === (game.away_score || 0);
-    const needsWinner = game?.game_type && game.game_type !== 'pool';
+    const needsWinner = ['quarterfinal', 'semifinal', 'championship'].includes(game?.game_type || '');
     setConfirmBox({
       text: tied && needsWinner
         ? 'The score is tied and this game needs a winner. Record the shootout first (Menu > Shootout) if you have not - the winning goal is added automatically when the game ends.'

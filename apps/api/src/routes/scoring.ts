@@ -437,10 +437,10 @@ scoringRoutes.post('/games/:gameId/events', zValidator('json', gameEventSchema),
         if (rounds.length > 0 && soHome !== soAway) {
           await db.prepare("UPDATE games SET home_score = home_score + ?, away_score = away_score + ?, is_shootout = 1, updated_at = datetime('now') WHERE id = ?")
             .bind(soHome > soAway ? 1 : 0, soAway > soHome ? 1 : 0, gameId).run();
-        } else if (endG.game_type && endG.game_type !== 'pool') {
-          // Placement and bracket games all need a winner - only pool play may tie.
-          // Holland Holiday Hustle games 44/46 went final tied because only
-          // quarterfinal/semifinal/championship were enforced here.
+        } else if (['quarterfinal', 'semifinal', 'championship'].includes(String(endG.game_type || ''))) {
+          // Chad ruling 12/21: pool AND placement games may end tied - only
+          // bracket games are forced to a winner. A recorded shootout still
+          // settles any game type via the branch above.
           return c.json({
             success: false,
             error: rounds.length > 0
