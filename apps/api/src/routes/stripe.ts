@@ -536,10 +536,13 @@ stripeRoutes.post('/create-payment-intent', zValidator('json', paymentIntentSche
       return c.json({ success: false, error: paymentIntent.error.message || 'Payment setup failed' }, 500);
     }
 
-    // Store the PaymentIntent ID on the registrations
+    // Store the PaymentIntent ID on the registrations. Never downgrade a row
+    // that already has money on it: an opened-then-abandoned second checkout
+    // used to knock 'partial'/'paid' back to 'pending_payment' (shown as
+    // "Processing" in admin) - Rockford Rams at Splash Zone, 12/21.
     for (const regId of chargedRegIds) {
       await db.prepare(
-        `UPDATE event_registrations SET payment_status = 'pending_payment', stripe_session_id = ? WHERE id = ?`
+        `UPDATE event_registrations SET payment_status = CASE WHEN payment_status IN ('paid','partial') THEN payment_status ELSE 'pending_payment' END, stripe_session_id = ? WHERE id = ?`
       ).bind(paymentIntent.id, regId).run().catch(() => {});
       if (discountCode) {
         await db.prepare(
@@ -547,7 +550,7 @@ stripeRoutes.post('/create-payment-intent', zValidator('json', paymentIntentSche
         ).bind(discountCode, discountCents, regId).run().catch(() => {});
       }
       await db.prepare(
-        `UPDATE registrations SET payment_status = 'pending_payment', stripe_session_id = ? WHERE id = ?`
+        `UPDATE registrations SET payment_status = CASE WHEN payment_status IN ('paid','partial') THEN payment_status ELSE 'pending_payment' END, stripe_session_id = ? WHERE id = ?`
       ).bind(paymentIntent.id, regId).run().catch(() => {});
     }
 
