@@ -437,12 +437,15 @@ scoringRoutes.post('/games/:gameId/events', zValidator('json', gameEventSchema),
         if (rounds.length > 0 && soHome !== soAway) {
           await db.prepare("UPDATE games SET home_score = home_score + ?, away_score = away_score + ?, is_shootout = 1, updated_at = datetime('now') WHERE id = ?")
             .bind(soHome > soAway ? 1 : 0, soAway > soHome ? 1 : 0, gameId).run();
-        } else if (['quarterfinal', 'semifinal', 'championship'].includes(String(endG.game_type || ''))) {
+        } else if (endG.game_type && endG.game_type !== 'pool') {
+          // Placement and bracket games all need a winner - only pool play may tie.
+          // Holland Holiday Hustle games 44/46 went final tied because only
+          // quarterfinal/semifinal/championship were enforced here.
           return c.json({
             success: false,
             error: rounds.length > 0
               ? 'The shootout is tied - keep recording attempts until one team leads, then end the game.'
-              : 'A bracket game cannot end tied. Record the shootout first (Menu > Shootout), then end the game - the winning goal is added automatically.',
+              : 'This game cannot end tied. Record the shootout first (Menu > Shootout), then end the game - the winning goal is added automatically.',
           }, 400);
         }
       }

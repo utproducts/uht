@@ -91,6 +91,7 @@ interface GameData {
   status: string;
   period: number;
   game_number: number;
+  game_type?: string | null;
   age_group: string;
   division_level: string;
   rink_name: string;
@@ -750,8 +751,15 @@ function ScoringPageInner() {
     postEvent({ eventType: 'period_start', period: next });
   };
   const endGame = () => {
+    // Tied non-pool games need a winner. The server enforces this (it checks
+    // recorded shootout rounds), but warn here so the crew records the
+    // shootout BEFORE tapping End Game instead of hitting a rejection.
+    const tied = game && (game.home_score || 0) === (game.away_score || 0);
+    const needsWinner = game?.game_type && game.game_type !== 'pool';
     setConfirmBox({
-      text: 'End game and send results to coaches?',
+      text: tied && needsWinner
+        ? 'The score is tied and this game needs a winner. Record the shootout first (Menu > Shootout) if you have not - the winning goal is added automatically when the game ends.'
+        : 'End game and send results to coaches?',
       okLabel: 'End Game',
       onOk: () => postEvent({ eventType: 'game_end' }),
     });
