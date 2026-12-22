@@ -64,6 +64,7 @@ interface GameEvent {
   assist2_jersey: string | null;
   penalty_type: string | null;
   penalty_minutes: number | null;
+  penalty_end_time?: string | null;
   period: number;
   details: string | null;
   game_time: string | null;
@@ -100,7 +101,7 @@ interface GameData {
 }
 
 type ModalType = null | 'goal' | 'penalty' | 'shots' | 'roster' | 'three-stars' | 'shootout' | 'goalie' | 'switch-goalie' | 'notes' | 'officials' | 'menu';
-type GoalStep = 'team' | 'player' | 'assist1' | 'assist2' | 'time' | 'goalie';
+type GoalStep = 'team' | 'player' | 'assist1' | 'assist2' | 'time' | 'goalie' | 'strength';
 type PenaltyStep = 'team' | 'player' | 'type' | 'time' | 'length';
 
 // Every penalty offers the same five lengths; the scorekeeper picks the one
@@ -108,6 +109,14 @@ type PenaltyStep = 'team' | 'player' | 'type' | 'time' | 'length';
 // the pre-highlighted default. Youth minors are often 1:30.
 const PENALTY_LENGTHS = [1.5, 2, 3, 4, 5, 6, 10];
 const PENALTY_LENGTH_TAGS: Record<string, string> = { '1.5': 'Minor', '2': 'Minor', '3': 'Double Minor', '4': 'Double Minor', '5': 'Major', '6': 'Major', '10': 'Misconduct' };
+// PP / SH / EN goal label: explicit tag in details, or derived from an
+// empty-net goalie pick on older rows
+const goalStrengthOf = (ev: any): string => {
+  const d = String(ev?.details || '').toUpperCase();
+  if (d === 'PP' || d === 'SH' || d === 'EN') return d;
+  return String(ev?.goalie_jersey || '').toUpperCase() === 'EN' ? 'EN' : '';
+};
+
 const fmtPenLen = (m: any) => {
   const s = Math.round((Number(m) || 0) * 60);
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
@@ -222,6 +231,7 @@ function ScoringPageInner() {
   const [goalAssist1, setGoalAssist1] = useState('');
   const [goalAssist2, setGoalAssist2] = useState('');
   const [goalTime, setGoalTime] = useState('');
+  const [goalGoalie, setGoalGoalie] = useState<string | null>(null);
 
   // Penalty state
   const [penaltyStep, setPenaltyStep] = useState<PenaltyStep>('team');
@@ -583,7 +593,7 @@ function ScoringPageInner() {
 
   // Goal flow with roster - scorekeepers punch in the clock time FIRST,
   // while it's still on the board, then work out who touched the puck
-  const resetGoal = () => { setGoalStep('time'); setGoalTeamId(''); setGoalJersey(''); setGoalAssist1(''); setGoalAssist2(''); setGoalTime(''); };
+  const resetGoal = () => { setGoalStep('time'); setGoalTeamId(''); setGoalJersey(''); setGoalAssist1(''); setGoalAssist2(''); setGoalTime(''); setGoalGoalie(null); };
   // Placeholder sides (no team linked) have no team to credit - recording
   // against them stores null team ids that tally into both columns
   const unlinkedGame = () => {
@@ -599,13 +609,15 @@ function ScoringPageInner() {
 
   const openGoal = () => { if (unlinkedGame()) return; resetGoal(); setEntryPeriod(Math.max(1, game?.period || 1)); setModal('goal'); };
 
-  const submitGoal = async (time?: string, goalie?: string | null) => {
+  const submitGoal = async (time?: string, goalie?: string | null, strength?: string | null) => {
     await postEvent({
       eventType: 'goal', teamId: goalTeamId,
       jerseyNumber: goalJersey || null, assist1Jersey: goalAssist1 || null, assist2Jersey: goalAssist2 || null,
       period: entryPeriod || game?.period || 1,
       gameTime: time || null,
       goalieJersey: goalie ?? null,
+      // PP / SH / EN ride in details; even strength stays null
+      details: strength && strength !== 'EV' ? strength : null,
     });
     setModal(null);
   };
@@ -1157,6 +1169,7 @@ function ScoringPageInner() {
                               <th className="py-1.5 font-bold w-9">G</th>
                               <th className="py-1.5 font-bold w-9">A</th>
                               <th className="py-1.5 font-bold w-9">A</th>
+                              <th className="py-1.5 font-bold w-9">Type</th>
                               <th className="py-1.5 font-bold w-12">Goalie</th>
                               <th className="py-1.5 font-bold w-8"></th>
                               <th className="py-1.5 font-bold w-8"></th>
@@ -1164,7 +1177,7 @@ function ScoringPageInner() {
                           </thead>
                           <tbody>
                             {goals.length === 0 ? (
-                              <tr><td colSpan={8} className="py-3 text-center text-[#c7c7cc]">No goals</td></tr>
+                              <tr><td colSpan={9} className="py-3 text-center text-[#c7c7cc]">No goals</td></tr>
                             ) : goals.map((g: any) => (
                               <tr key={g.id} onClick={() => setEditEvent(g)}
                                 className="border-t border-[#f5f5f7] text-center font-semibold text-[#1d1d1f] cursor-pointer active:bg-[#f0f7ff]">
@@ -1173,6 +1186,7 @@ function ScoringPageInner() {
                                 <td className="py-1.5">{g.jersey_number || '?'}</td>
                                 <td className="py-1.5 text-[#6e6e73]">{g.assist1_jersey || ''}</td>
                                 <td className="py-1.5 text-[#6e6e73]">{g.assist2_jersey || ''}</td>
+                                <td className="py-1.5">{goalStrengthOf(g) ? <span className="text-amber-600 font-bold">{goalStrengthOf(g)}</span> : ''}</td>
                                 <td className="py-1.5">{g.goalie_jersey === 'EN' ? <span className="text-amber-600 font-bold">EN</span> : (g.goalie_jersey || '')}</td>
                                 <td className="py-1.5">
                                   <button onClick={(ev) => { ev.stopPropagation(); setAnnounceEvent(g); }}
@@ -1208,13 +1222,14 @@ function ScoringPageInner() {
                               <th className="py-1.5 font-bold w-10">Min</th>
                               <th className="py-1.5 font-bold">Penalty</th>
                               <th className="py-1.5 font-bold w-14">Off</th>
+                              <th className="py-1.5 font-bold w-14">Out</th>
                               <th className="py-1.5 font-bold w-8"></th>
                               <th className="py-1.5 font-bold w-8"></th>
                             </tr>
                           </thead>
                           <tbody>
                             {pens.length === 0 ? (
-                              <tr><td colSpan={7} className="py-3 text-center text-[#c7c7cc]">No penalties</td></tr>
+                              <tr><td colSpan={8} className="py-3 text-center text-[#c7c7cc]">No penalties</td></tr>
                             ) : pens.map((pe: any) => (
                               <tr key={pe.id} onClick={() => setEditEvent(pe)}
                                 className="border-t border-[#f5f5f7] text-center font-semibold text-[#1d1d1f] cursor-pointer active:bg-amber-50">
@@ -1223,6 +1238,7 @@ function ScoringPageInner() {
                                 <td className="py-1.5">{pe.details === 'game_misconduct' ? '0:00' : pe.penalty_minutes ?? '-'}</td>
                                 <td className="py-1.5 text-left text-[11px]">{pe.penalty_type || 'Penalty'}{pe.details === 'game_misconduct' ? ' - Game Misconduct' : pe.details === 'match' ? ' - Match' : ''}</td>
                                 <td className="py-1.5">{pe.game_time || '-'}</td>
+                                <td className="py-1.5 text-[#6e6e73]">{pe.penalty_end_time || '-'}</td>
                                 <td className="py-1.5">
                                   <button onClick={(ev) => { ev.stopPropagation(); setAnnounceEvent(pe); }}
                                     className="text-[#003e79] p-0.5" title="Announcer script">
@@ -1293,14 +1309,14 @@ function ScoringPageInner() {
                   <div className="flex-1 min-w-0">
                     {ev.event_type === 'goal' && (
                       <p className="text-sm font-bold text-[#1d1d1f] truncate">
-                        GOAL — #{ev.jersey_number || '?'} {teamName}
+                        GOAL{goalStrengthOf(ev) ? ` (${goalStrengthOf(ev)})` : ''} — #{ev.jersey_number || '?'} {teamName}
                         {ev.assist1_jersey && <span className="text-[#6e6e73] font-normal"> (A: #{ev.assist1_jersey}{ev.assist2_jersey ? `, #${ev.assist2_jersey}` : ''})</span>}
                       </p>
                     )}
                     {ev.event_type === 'penalty' && (
                       <p className="text-sm font-bold text-amber-600 truncate">
                         {ev.penalty_type || 'Penalty'} — {ev.jersey_number === 'COACH' ? 'Coach' : `#${ev.jersey_number || '?'}`} {teamName}
-                        <span className="text-[#86868b] font-normal"> ({ev.details === 'match' ? 'Match' : ev.details === 'game_misconduct' ? 'Game Misconduct - 0:00' : fmtPenLen(ev.penalty_minutes)})</span>
+                        <span className="text-[#86868b] font-normal"> ({ev.details === 'match' ? 'Match' : ev.details === 'game_misconduct' ? 'Game Misconduct - 0:00' : fmtPenLen(ev.penalty_minutes)}{ev.penalty_end_time ? `, out ${ev.penalty_end_time}` : ''})</span>
                       </p>
                     )}
                     {ev.event_type === 'goalie_return' && <p className="text-sm text-[#003e79] font-semibold">Goalie change — #{ev.jersey_number || '?'} {teamName} now in net</p>}
@@ -1445,7 +1461,7 @@ function ScoringPageInner() {
                   {ordered.map((p: any) => {
                     const inNet = curJ != null && curJ !== 'EN' && String(p.jersey_number) === String(curJ);
                     return (
-                      <button key={p.id} onClick={() => submitGoal(goalTime || undefined, p.jersey_number)}
+                      <button key={p.id} onClick={() => { setGoalGoalie(p.jersey_number); setGoalStep('strength'); }}
                         className={`w-full py-4 rounded-2xl text-lg font-bold ${inNet
                           ? 'bg-emerald-600 text-white ring-4 ring-emerald-200 active:bg-emerald-700'
                           : 'bg-[#003e79] text-white active:bg-[#002d5a]'}`}>
@@ -1453,13 +1469,13 @@ function ScoringPageInner() {
                       </button>
                     );
                   })}
-                  <button onClick={() => submitGoal(goalTime || undefined, 'EN')}
+                  <button onClick={() => { setGoalGoalie('EN'); setGoalStep('strength'); }}
                     className={`w-full py-4 rounded-2xl text-lg font-bold ${curJ === 'EN'
                       ? 'bg-amber-500 text-white ring-4 ring-amber-200 active:bg-amber-600'
                       : 'bg-amber-500 text-white active:bg-amber-600'}`}>
                     Empty Net{curJ === 'EN' ? ' - NET IS EMPTY NOW' : ''}
                   </button>
-                  <button onClick={() => submitGoal(goalTime || undefined, null)}
+                  <button onClick={() => { setGoalGoalie(null); setGoalStep('strength'); }}
                     className="w-full py-3 rounded-xl bg-[#e8e8ed] text-[#3d3d3d] text-sm font-bold active:bg-[#d2d2d7]">
                     Skip
                   </button>
@@ -1467,6 +1483,30 @@ function ScoringPageInner() {
               </div>
             );
           })()}
+          {goalStep === 'strength' && (
+            <div className="w-full">
+              <p className="text-center text-lg font-bold text-[#1d1d1f] mb-1">Goal type</p>
+              <p className="text-center text-xs text-[#86868b] mb-4">Prints next to the goal on the scoresheet.</p>
+              <div className="space-y-2">
+                <button onClick={() => submitGoal(goalTime || undefined, goalGoalie, null)}
+                  className="w-full py-4 rounded-2xl text-lg font-bold bg-[#003e79] text-white active:bg-[#002d5a]">
+                  Even Strength
+                </button>
+                <button onClick={() => submitGoal(goalTime || undefined, goalGoalie, 'PP')}
+                  className="w-full py-4 rounded-2xl text-lg font-bold bg-emerald-600 text-white active:bg-emerald-700">
+                  PP - Power Play
+                </button>
+                <button onClick={() => submitGoal(goalTime || undefined, goalGoalie, 'SH')}
+                  className="w-full py-4 rounded-2xl text-lg font-bold bg-purple-600 text-white active:bg-purple-700">
+                  SH - Shorthanded
+                </button>
+                <button onClick={() => submitGoal(goalTime || undefined, goalGoalie, 'EN')}
+                  className={`w-full py-4 rounded-2xl text-lg font-bold bg-amber-500 text-white active:bg-amber-600 ${goalGoalie === 'EN' ? 'ring-4 ring-amber-200' : ''}`}>
+                  EN - Empty Net
+                </button>
+              </div>
+            </div>
+          )}
         </FullScreenModal>
       )}
 
@@ -2788,8 +2828,11 @@ function EventEditModal({ event, submitting, onClose, onSave, onDelete }: {
   const [mins, setMins] = useState(String(event.penalty_minutes ?? ''));
   const [periodV, setPeriodV] = useState(String(event.period || 1));
   const [time, setTime] = useState(event.game_time || '');
+  const [strength, setStrength] = useState(['PP', 'SH', 'EN'].includes(String(event.details || '').toUpperCase()) ? String(event.details).toUpperCase() : 'EV');
+  const [endTime, setEndTime] = useState(event.penalty_end_time || '');
 
   const timeOk = time === '' || /^\d{1,2}:\d{2}$/.test(time);
+  const endTimeOk = endTime === '' || /^\d{1,2}:\d{2}$/.test(endTime);
   const field = "w-full px-3 py-2.5 rounded-xl border border-[#e8e8ed] text-sm outline-none focus:border-[#003e79]";
   const label = "text-[10px] font-bold text-[#86868b] uppercase tracking-widest mb-1 block";
 
@@ -2817,36 +2860,59 @@ function EventEditModal({ event, submitting, onClose, onSave, onDelete }: {
           </div>
         </div>
         {isGoal ? (
-          <div className="grid grid-cols-3 gap-3">
-            <div>
-              <span className={label}>Assist 1 #</span>
-              <input value={a1} onChange={e => setA1(e.target.value)} inputMode="numeric" className={field} />
+          <>
+            <div className="grid grid-cols-3 gap-3">
+              <div>
+                <span className={label}>Assist 1 #</span>
+                <input value={a1} onChange={e => setA1(e.target.value)} inputMode="numeric" className={field} />
+              </div>
+              <div>
+                <span className={label}>Assist 2 #</span>
+                <input value={a2} onChange={e => setA2(e.target.value)} inputMode="numeric" className={field} />
+              </div>
+              <div>
+                <span className={label}>Goalie # / EN</span>
+                <input value={goalie} onChange={e => setGoalie(e.target.value)} placeholder="EN" className={field} />
+              </div>
             </div>
             <div>
-              <span className={label}>Assist 2 #</span>
-              <input value={a2} onChange={e => setA2(e.target.value)} inputMode="numeric" className={field} />
+              <span className={label}>Goal Type</span>
+              <div className="grid grid-cols-4 gap-2">
+                {(['EV', 'PP', 'SH', 'EN'] as const).map(s => (
+                  <button key={s} onClick={() => setStrength(s)}
+                    className={`py-2.5 rounded-xl text-sm font-bold border ${strength === s
+                      ? 'bg-[#003e79] text-white border-[#003e79]'
+                      : 'bg-white text-[#3d3d3d] border-[#e8e8ed] active:bg-[#f5f5f7]'}`}>
+                    {s}
+                  </button>
+                ))}
+              </div>
             </div>
-            <div>
-              <span className={label}>Goalie # / EN</span>
-              <input value={goalie} onChange={e => setGoalie(e.target.value)} placeholder="EN" className={field} />
-            </div>
-          </div>
+          </>
         ) : (
-          <div className="w-1/2">
-            <span className={label}>Length</span>
-            <select value={mins} onChange={e => setMins(e.target.value)} className={`${field} bg-white`}>
-              {!PENALTY_LENGTHS.some(l => String(l) === mins) && mins !== '' && <option value={mins}>{fmtPenLen(mins)}</option>}
-              {PENALTY_LENGTHS.map(l => <option key={l} value={String(l)}>{fmtPenLen(l)} ({PENALTY_LENGTH_TAGS[String(l)]})</option>)}
-            </select>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <span className={label}>Length</span>
+              <select value={mins} onChange={e => setMins(e.target.value)} className={`${field} bg-white`}>
+                {!PENALTY_LENGTHS.some(l => String(l) === mins) && mins !== '' && <option value={mins}>{fmtPenLen(mins)}</option>}
+                {PENALTY_LENGTHS.map(l => <option key={l} value={String(l)}>{fmtPenLen(l)} ({PENALTY_LENGTH_TAGS[String(l)]})</option>)}
+              </select>
+            </div>
+            <div>
+              <span className={label}>Time out of box</span>
+              <input value={endTime} onChange={e => setEndTime(e.target.value)} placeholder="9:13" inputMode="numeric"
+                className={`${field} ${endTimeOk ? '' : 'border-red-400'}`} />
+              <p className="text-[10px] text-[#86868b] mt-1">Set automatically from the length - change it if a goal let the player out early.</p>
+            </div>
           </div>
         )}
         <div className="grid grid-cols-2 gap-3">
           <button onClick={onClose} disabled={submitting}
             className="py-3 rounded-xl bg-[#e8e8ed] text-[#3d3d3d] text-sm font-bold active:bg-[#d2d2d7]">Cancel</button>
-          <button disabled={submitting || !timeOk}
+          <button disabled={submitting || !timeOk || !endTimeOk}
             onClick={() => onSave(isGoal
-              ? { jerseyNumber: jersey || null, assist1Jersey: a1 || null, assist2Jersey: a2 || null, goalieJersey: goalie.trim().toUpperCase() === 'EN' ? 'EN' : (goalie || null), period: parseInt(periodV), gameTime: time || null }
-              : { jerseyNumber: jersey || null, penaltyMinutes: mins ? parseFloat(mins) : null, period: parseInt(periodV), gameTime: time || null })}
+              ? { jerseyNumber: jersey || null, assist1Jersey: a1 || null, assist2Jersey: a2 || null, goalieJersey: goalie.trim().toUpperCase() === 'EN' ? 'EN' : (goalie || null), period: parseInt(periodV), gameTime: time || null, details: strength === 'EV' ? null : strength }
+              : { jerseyNumber: jersey || null, penaltyMinutes: mins ? parseFloat(mins) : null, period: parseInt(periodV), gameTime: time || null, penaltyEndTime: endTime || null })}
             className="py-3 rounded-xl bg-[#003e79] text-white text-sm font-black active:bg-[#002d5a] disabled:opacity-40">
             {submitting ? 'Saving…' : 'Save Changes'}
           </button>

@@ -358,12 +358,25 @@ const gameEventSchema = z.object({
   gameTime: z.string().nullable().optional(),
   penaltyCode: z.string().nullable().optional(),
   penaltyMinutes: z.number().nullable().optional(),
+  penaltyEndTime: z.string().max(8).nullable().optional(), // time out of the box; auto-computed when omitted
   details: z.string().nullable().optional(),
   goalieJersey: z.string().nullable().optional(), // goalie the goal was scored on; 'EN' = empty net
   // Offline outbox replay id: the SAME clientEventId never records twice,
   // so flaky-wifi retries cannot double a goal
   clientEventId: z.string().nullable().optional(),
 });
+
+// Box-exit time: the clock counts DOWN, so going in at 11:13 for 2:00 means
+// out at 9:13. A penalty that spills past the period shows 0:00; the
+// scorekeeper edits the real out time when a goal releases the player early.
+function computePenaltyEnd(gameTime: string | null | undefined, minutes: number | null | undefined): string | null {
+  if (!gameTime || !minutes || minutes <= 0) return null;
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(gameTime).trim());
+  if (!m) return null;
+  let secs = parseInt(m[1], 10) * 60 + parseInt(m[2], 10) - Math.round(minutes * 60);
+  if (secs < 0) secs = 0;
+  return `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
+}
 
 scoringRoutes.post('/games/:gameId/events', zValidator('json', gameEventSchema), async (c) => {
   const gameId = c.req.param('gameId');
@@ -397,16 +410,20 @@ scoringRoutes.post('/games/:gameId/events', zValidator('json', gameEventSchema),
       if (dupe) return c.json({ success: true, data: { id: dupe.id, deduped: true } }, 200);
     }
 
+    const penaltyEndTime = data.eventType === 'penalty'
+      ? (data.penaltyEndTime || computePenaltyEnd(data.gameTime, penaltyMinutes))
+      : null;
+
     const eventId = crypto.randomUUID().replace(/-/g, '');
     await db.prepare(`
       INSERT INTO game_events (id, game_id, event_type, team_id, jersey_number, assist1_jersey, assist2_jersey,
-        period, game_time, penalty_type, penalty_minutes, details, goalie_jersey, client_event_id)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        period, game_time, penalty_type, penalty_minutes, penalty_end_time, details, goalie_jersey, client_event_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).bind(
       eventId, gameId, data.eventType, data.teamId || null,
       data.jerseyNumber || null, data.assist1Jersey || null, data.assist2Jersey || null,
       data.period || null, data.gameTime || null,
-      penaltyType, penaltyMinutes, data.details || null, data.goalieJersey || null,
+      penaltyType, penaltyMinutes, penaltyEndTime, data.details || null, data.goalieJersey || null,
       data.clientEventId || null
     ).run();
 
@@ -484,6 +501,8 @@ scoringRoutes.put('/games/:gameId/events/:eventId', zValidator('json', z.object(
   gameTime: z.string().nullable().optional(),
   penaltyCode: z.string().nullable().optional(),
   penaltyMinutes: z.number().nullable().optional(),
+  penaltyEndTime: z.string().max(8).nullable().optional(),
+  details: z.string().max(40).nullable().optional(), // goal strength: PP / SH / EN, or null for even strength
   goalieJersey: z.string().nullable().optional(),
 })), async (c) => {
   const { gameId, eventId } = c.req.param();
@@ -511,6 +530,8 @@ scoringRoutes.put('/games/:gameId/events/:eventId', zValidator('json', z.object(
   } else if (data.penaltyMinutes !== undefined) {
     set('penalty_minutes', data.penaltyMinutes);
   }
+  if (data.penaltyEndTime !== undefined) set('penalty_end_time', data.penaltyEndTime);
+  if (data.details !== undefined) set('details', data.details);
   if (updates.length === 0) return c.json({ success: true });
 
   params.push(eventId, gameId);
@@ -1333,12 +1354,17 @@ scoringRoutes.post('/games/:gameId/sheet/email', authMiddleware, async (c) => {
   const perLabel = (p: number) => p >= 4 ? 'OT' : `P${p}`;
   const esc = (x: any) => String(x ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
+  const strengthOf = (gl: any): string => {
+    const d = String(gl.details || '').toUpperCase();
+    if (d === 'PP' || d === 'SH' || d === 'EN') return d;
+    return String(gl.goalie_jersey || '').toUpperCase() === 'EN' ? 'EN' : '';
+  };
   const goalRows = goals.map((gl: any) =>
-    `<tr><td style="padding:4px 8px;border-bottom:1px solid #e5e9f0;">${perLabel(gl.period)}${gl.game_time ? ' ' + esc(gl.game_time) : ''}</td><td style="padding:4px 8px;border-bottom:1px solid #e5e9f0;">#${esc(gl.jersey_number || '?')}${gl.assist1_jersey ? ` (A: #${esc(gl.assist1_jersey)}${gl.assist2_jersey ? ', #' + esc(gl.assist2_jersey) : ''})` : ''}</td><td style="padding:4px 8px;border-bottom:1px solid #e5e9f0;">${esc(teamName(gl.team_id))}</td></tr>`
+    `<tr><td style="padding:4px 8px;border-bottom:1px solid #e5e9f0;">${perLabel(gl.period)}${gl.game_time ? ' ' + esc(gl.game_time) : ''}</td><td style="padding:4px 8px;border-bottom:1px solid #e5e9f0;">#${esc(gl.jersey_number || '?')}${gl.assist1_jersey ? ` (A: #${esc(gl.assist1_jersey)}${gl.assist2_jersey ? ', #' + esc(gl.assist2_jersey) : ''})` : ''}${strengthOf(gl) ? ` <b>${strengthOf(gl)}</b>` : ''}</td><td style="padding:4px 8px;border-bottom:1px solid #e5e9f0;">${esc(teamName(gl.team_id))}</td></tr>`
   ).join('');
   const penLen = (pn: any) => { if (pn.details === 'match') return 'Match'; const s = Math.round((Number(pn.penalty_minutes) || 2) * 60); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
   const penRows = penalties.map((pn: any) =>
-    `<tr><td style="padding:4px 8px;border-bottom:1px solid #e5e9f0;">${perLabel(pn.period)}${pn.game_time ? ' ' + esc(pn.game_time) : ''}</td><td style="padding:4px 8px;border-bottom:1px solid #e5e9f0;">${pn.jersey_number === 'COACH' ? 'Coach' : '#' + esc(pn.jersey_number || '?')} ${esc(pn.penalty_type || '')} (${penLen(pn)})</td><td style="padding:4px 8px;border-bottom:1px solid #e5e9f0;">${esc(teamName(pn.team_id))}</td></tr>`
+    `<tr><td style="padding:4px 8px;border-bottom:1px solid #e5e9f0;">${perLabel(pn.period)}${pn.game_time ? ' ' + esc(pn.game_time) : ''}</td><td style="padding:4px 8px;border-bottom:1px solid #e5e9f0;">${pn.jersey_number === 'COACH' ? 'Coach' : '#' + esc(pn.jersey_number || '?')} ${esc(pn.penalty_type || '')} (${penLen(pn)}${pn.penalty_end_time ? `, out ${esc(pn.penalty_end_time)}` : ''})</td><td style="padding:4px 8px;border-bottom:1px solid #e5e9f0;">${esc(teamName(pn.team_id))}</td></tr>`
   ).join('');
 
   const statusLine = game.status === 'final'

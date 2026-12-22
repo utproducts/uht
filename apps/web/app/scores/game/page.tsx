@@ -23,7 +23,28 @@ interface GameSheet {
   notes: any[];
   coaches: any[];
   officials: any[];
+  officialSignoffs?: any[];
 }
+
+// PP / SH / EN label: explicit tag in details, or derived from an empty-net
+// goalie pick on older rows
+const goalStrengthOf = (goal: any): string => {
+  const d = String(goal?.details || '').toUpperCase();
+  if (d === 'PP' || d === 'SH' || d === 'EN') return d;
+  return String(goal?.goalie_jersey || '').toUpperCase() === 'EN' ? 'EN' : '';
+};
+
+// Box-exit time fallback for penalties recorded before penalty_end_time
+// existed: clock counts down, so 11:13 minus 2:00 is 9:13
+const penaltyOutTime = (pen: any): string => {
+  if (pen?.penalty_end_time) return pen.penalty_end_time;
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(pen?.game_time || '').trim());
+  const mins = Number(pen?.penalty_minutes) || 0;
+  if (!m || mins <= 0 || pen?.details === 'game_misconduct') return '';
+  let secs = parseInt(m[1], 10) * 60 + parseInt(m[2], 10) - Math.round(mins * 60);
+  if (secs < 0) secs = 0;
+  return `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
+};
 
 // ============================================================================
 // Main Component
@@ -85,12 +106,19 @@ function GameSheetInner() {
     return d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
   };
 
-  // Group goals by period
+  // Group goals by period. The API already orders them chronologically
+  // (period, then the countdown clock); number each team's goals in that
+  // order so the sheet reads 1st goal, 2nd goal, ... per team.
   const goalsByPeriod: Record<number, any[]> = {};
+  const goalNumbers: Record<string, number> = {};
+  const teamGoalCount: Record<string, number> = {};
   data.goals.forEach(goal => {
     const p = goal.period || 1;
     if (!goalsByPeriod[p]) goalsByPeriod[p] = [];
     goalsByPeriod[p].push(goal);
+    const t = goal.team_id || '?';
+    teamGoalCount[t] = (teamGoalCount[t] || 0) + 1;
+    goalNumbers[goal.id] = teamGoalCount[t];
   });
 
   // Group penalties by team
@@ -237,12 +265,16 @@ function GameSheetInner() {
                       return (
                         <div key={i} className="flex items-center gap-3 text-sm">
                           <div className={`w-1 h-6 rounded-full ${isHome ? 'bg-[#003e79]' : 'bg-[#00ccff]'}`} />
+                          <span className="text-[10px] font-bold text-[#86868b] w-5 shrink-0 tabular-nums">G{goalNumbers[goal.id] || '?'}</span>
                           <span className="font-bold text-[#1d1d1f]">#{goal.jersey_number || '?'}</span>
                           <span className="text-[#3d3d3d]">{teamName}</span>
                           {(goal.assist1_jersey || goal.assist2_jersey) && (
                             <span className="text-[#86868b] text-xs">
                               ({[goal.assist1_jersey, goal.assist2_jersey].filter(Boolean).map(a => `#${a}`).join(', ')})
                             </span>
+                          )}
+                          {goalStrengthOf(goal) && (
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-700">{goalStrengthOf(goal)}</span>
                           )}
                           {goal.game_time && <span className="text-[#86868b] text-xs ml-auto">{goal.game_time}</span>}
                         </div>
@@ -348,6 +380,23 @@ function GameSheetInner() {
                   <span className="text-xs font-bold text-[#86868b] uppercase tracking-widest w-20">{off.role}</span>
                   <span className="text-sm font-semibold text-[#1d1d1f]">{off.official_name}</span>
                   {off.jersey_number && <span className="text-xs text-[#86868b]">#{off.jersey_number}</span>}
+                </div>
+              ))}
+            </div>
+          </SectionCard>
+        )}
+
+        {/* ============ OFFICIALS SIGN-OFF ============ */}
+        {(data.officialSignoffs || []).length > 0 && (
+          <SectionCard title="Officials Sign-off" icon="✍️">
+            <div className="space-y-2">
+              {(data.officialSignoffs || []).map((s: any, i: number) => (
+                <div key={i} className="flex items-center gap-3 py-1">
+                  <span className="w-6 h-6 rounded-full bg-emerald-500 text-white text-xs font-black flex items-center justify-center shrink-0">✓</span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-[#1d1d1f]">{s.name}{s.usa_hockey_number ? ` — USA Hockey #${s.usa_hockey_number}` : ''}</p>
+                    {s.signed_at && <p className="text-xs text-[#86868b]">{new Date(s.signed_at + 'Z').toLocaleString()}</p>}
+                  </div>
                 </div>
               ))}
             </div>
@@ -467,6 +516,11 @@ function PenaltyList({ team, penalties, isHome }: { team: string; penalties: any
                 <span className="font-bold text-[#1d1d1f]">{pen.jersey_number === 'COACH' ? 'Coach' : `#${pen.jersey_number || '?'}`}</span>
                 <span className="text-[#3d3d3d] ml-1">{pen.penalty_type}</span>
                 <span className="text-[#86868b] text-xs ml-1">({(() => { if (pen.details === 'match') return 'Match'; if (pen.details === 'game_misconduct') return 'Game Misconduct - 0:00'; const s = Math.round((Number(pen.penalty_minutes) || 0) * 60); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; })()})</span>
+                {(pen.game_time || penaltyOutTime(pen)) && (
+                  <span className="block text-[11px] text-[#86868b]">
+                    {pen.game_time ? `off ${pen.game_time}` : ''}{pen.game_time && penaltyOutTime(pen) ? ' · ' : ''}{penaltyOutTime(pen) ? `out ${penaltyOutTime(pen)}` : ''}
+                  </span>
+                )}
               </div>
             </div>
           ))}

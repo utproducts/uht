@@ -139,7 +139,11 @@ export default function LiveGameScreen({ navigation, route }: any) {
       : ev.team_id === game.away_team_id ? game.away_team_name : '';
     switch (ev.event_type) {
       case 'goal': {
-        let d = `Goal - #${ev.jersey_number || '?'}`;
+        // PP / SH / EN tag from details, or derived from an empty-net goalie
+        const tag = ['PP', 'SH', 'EN'].includes(String(ev.details || '').toUpperCase())
+          ? String(ev.details).toUpperCase()
+          : String((ev as any).goalie_jersey || '').toUpperCase() === 'EN' ? 'EN' : '';
+        let d = `Goal${tag ? ` (${tag})` : ''} - #${ev.jersey_number || '?'}`;
         const a: string[] = [];
         if (ev.assist1_jersey) a.push(`#${ev.assist1_jersey}`);
         if (ev.assist2_jersey) a.push(`#${ev.assist2_jersey}`);
@@ -163,9 +167,18 @@ export default function LiveGameScreen({ navigation, route }: any) {
     }
   };
 
-  // Newest first so the latest play is at the top
+  // Newest first so the latest play is at the top. Sort by the GAME CLOCK,
+  // not entry time: the clock counts down, so within a period a smaller
+  // clock reading is a later play. A goal entered late (missed at the rink,
+  // added after) still lands where it happened.
+  const clockSecs = (ev: GameEvent): number | null => {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(String(ev.game_time || '').trim());
+    return m ? parseInt(m[1], 10) * 60 + parseInt(m[2], 10) : null;
+  };
   const feed = (game?.events || []).slice().sort((a, b) => {
     if ((b.period || 0) !== (a.period || 0)) return (b.period || 0) - (a.period || 0);
+    const ca = clockSecs(a); const cb = clockSecs(b);
+    if (ca != null && cb != null && ca !== cb) return ca - cb;
     return String(b.created_at).localeCompare(String(a.created_at));
   });
 
